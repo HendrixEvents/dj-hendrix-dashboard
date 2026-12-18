@@ -154,7 +154,7 @@ function fill(tpl, ev) {
 }
 
 /* ---------- Router ---------- */
-const routes = { dashboard, postfach, events: eventsPage, event: eventPage, kalender, angebote, vertraege, fotobox, rechnungen, vorlagen, einstellungen };
+const routes = { dashboard, postfach, events: eventsPage, event: eventPage, kalender, angebote, vertraege, fotobox, rechnungen, vorlagen, einstellungen, hilfe };
 function route() {
   const [r, id, tab] = (location.hash.replace(/^#\/?/, "") || "dashboard").split("/");
   $$("#nav a").forEach(a => a.classList.toggle("active", a.dataset.r === r || (r === "event" && a.dataset.r === "events")));
@@ -202,6 +202,11 @@ function dashboard() {
   aiBanner();
   updateBanner();
   fensterTipp();
+  if (!DB.settings.hilfeAus) {
+    $(".grid.g2", app).insertAdjacentHTML("afterend", `<div class="card" style="margin-top:16px" id="howto"><div class="head"><h2 style="margin:0">So läuft eine Anfrage</h2><a href="#" class="small" id="howtoX">Ausblenden</a></div>${ablaufSchritte()}
+    <p class="small muted" style="margin:10px 0 0">Du musst dir nichts merken: In jeder Anfrage zeigt dir oben der Kasten „Nächster Schritt“, was als Nächstes dran ist. Mehr unter <a href="#/hilfe">Hilfe</a>.</p></div>`);
+    $("#howtoX").onclick = e => { e.preventDefault(); DB.settings.hilfeAus = true; save(); $("#howto").remove(); };
+  }
   $$(".kpi", app).forEach(k => k.onclick = () => go(k.dataset.h));
   $$("[data-id]", app).forEach(k => k.onclick = () => go("#/event/" + k.dataset.id));
   $("#newBtn").onclick = () => { const e = newEvent(); DB.events.push(e); save(); go("#/event/" + e.id); };
@@ -334,7 +339,7 @@ function eventPage(id, tab = "details") {
   if (!ev) return go("#/events");
   if (ev.neu) { delete ev.neu; save(); }
   if (ev.paket == null && ev.typ === "Hochzeit" && ev.leistungen.dj) { ev.paket = "basis"; syncLeistungen(ev); }
-  const tabs = [["details", "Details"], ["vorgespraech", "Vorgespräch"], ...(ev.typ === "Hochzeit" ? [["hochzeit", "Hochzeit"]] : []), ["angebot", "Angebot"], ["vertrag", "Vertrag"], ["nachrichten", "WhatsApp & E-Mail"], ["rechnung", "Zahlung & Rechnung"]];
+  const tabs = [["details", "① Kunde & Event"], ["vorgespraech", "② Vorgespräch"], ["angebot", "③ Angebot"], ["vertrag", "④ Vertrag"], ["nachrichten", "⑤ WhatsApp & E-Mail"], ["rechnung", "⑥ Zahlung & Rechnung"]];
   app.innerHTML = `<div class="head"><div><a href="#/events" class="small">‹ Alle Anfragen</a><h1>${esc(ev.typ)}: ${esc(kundeName(ev))}</h1>
   <p class="sub">${ev.datum ? fmtLong(ev.datum) : "Datum noch offen"}${ev.location ? " · " + esc(ev.location) : ""}</p></div>
   <div class="row"><button class="btn danger small" id="delBtn">Löschen</button></div></div>
@@ -409,7 +414,7 @@ const LEITFADEN = [
   { id: "rahmen", t: "1. Kennenlernen & Rahmen", intro: "Locker starten: gratulieren, kurz vorstellen (wer du bist, wie lange du auflegst), dann zuhören. Wer im ersten Gespräch mehr fragt als erzählt, wirkt kompetent.", f: [
     ["kunde.vorname", "Vorname"], ["kunde.nachname", "Nachname"], ["kunde.telefon", "Telefon / WhatsApp", "tel"], ["kunde.email", "E-Mail", "email"],
     ["vorgespraech.quelle", "Wie seid ihr auf mich gekommen?", "text", "", null, "Zeigt dir, welche Werbung wirkt. Bei Empfehlung: kurz nachfragen, wer es war, und dich später bedanken."],
-    ["typ", "Was wird gefeiert?", "typ"], ["datum", "Datum", "date", "", null, "Datum ganz früh klären und sagen, ob es frei ist. Beliebte Samstage sind schnell weg, das schafft ehrlich Verbindlichkeit."],
+    ["typ", "Was wird gefeiert?", "typ"], ["hochzeit.partner1", "Partner/in 1", "text", "", ["Hochzeit"]], ["hochzeit.partner2", "Partner/in 2", "text", "", ["Hochzeit"]], ["datum", "Datum", "date", "", null, "Datum ganz früh klären und sagen, ob es frei ist. Beliebte Samstage sind schnell weg, das schafft ehrlich Verbindlichkeit."],
     ["vorgespraech.vision", "Euer perfekter Abend: Was muss passieren, damit ihr am Ende sagt „genau so“?", "area", "", null, "Die wichtigste Frage. Die Antwort zeigt, was ihnen wirklich wichtig ist (volle Tanzfläche, entspannte Stimmung, bestimmte Momente). Greif sie später im Angebot und beim Paket wieder auf."],
     ["beginn", "Spielzeit von", "time"], ["ende", "Spielzeit bis", "time", "", null, "Nach Sperrstunde der Location fragen. Erklären: Verlängerung vor oder nach der Spielzeit ist jederzeit möglich, 100 € pro Stunde."],
     ["personen", "Wie viele Gäste?", "number", "", null, "Wichtig für Technik und Fläche: ab ca. 100 Gästen braucht es mehr Leistung und Licht für die Tanzfläche."],
@@ -723,6 +728,16 @@ function waNumber(t) {
   if (n.startsWith("+")) n = n.slice(1); else if (n.startsWith("00")) n = n.slice(2); else if (n.startsWith("0")) n = "49" + n.slice(1);
   return n;
 }
+// Welche Nachricht passt gerade zum Stand der Anfrage?
+function empfohleneVorlage(ev) {
+  const d = ev.datum ? daysUntil(ev.datum) : null;
+  if (ev.status === "Anfrage") return ev.typ === "Fotobox-Vermietung" ? "Fotobox-Anfrage" : "Erste Antwort auf Anfrage";
+  if (ev.status === "Angebot") return "Angebot verschickt";
+  if (ev.status === "Vertrag") return "Vertrag verschickt";
+  if (ev.status === "Gebucht") return !ev.zahlung.anzahlung ? "Erinnerung Anzahlung" : d != null && d >= 0 && d <= 10 ? "Erinnerung eine Woche vorher" : !ev.vorgespraech?.datum ? "Vorgespräch vereinbaren" : d != null && d < 0 ? "Danke nach dem Event" : "";
+  if (ev.status === "Erledigt") return "Danke nach dem Event";
+  return "";
+}
 function tabNachrichten(ev, el) {
   const wa = t => ev.kunde.telefon ? `<a class="btn small wa" target="_blank" href="https://wa.me/${waNumber(ev.kunde.telefon)}?text=${encodeURIComponent(t)}">In WhatsApp öffnen</a>` : "";
   const ant = ev.antwort || {};
@@ -730,7 +745,7 @@ function tabNachrichten(ev, el) {
     ${ant.status === "laeuft" ? `<p class="muted">Die KI schreibt gerade … <a href="#" id="antReload">aktualisieren</a></p>` : ant.text ? `<textarea id="antTxt" rows="7">${esc(ant.text)}</textarea>
     <div class="row" style="margin-top:8px"><button class="btn small" id="antCopy">Kopieren</button>${wa(ant.text)}<button class="btn small" id="antMail">✉ Als E-Mail</button></div>` : `<p class="muted">Noch keine Antwort geschrieben.</p>`}</div>` : "";
   el.innerHTML = antwortCard + `<div class="info">Tipp: „In WhatsApp öffnen“ öffnet den Chat mit dem fertigen Text. Du musst nur noch auf Senden drücken. ${ev.kunde.telefon ? "" : "<strong>Beim Kunden fehlt noch die Telefonnummer.</strong>"}</div>
-  <div class="grid g2">${DB.vorlagen.whatsapp.map((t, i) => { const txt = fill(t.text, ev); return `<div class="card"><h3 style="margin-top:0">${esc(t.name)}</h3><div class="tpl">${esc(txt)}</div>
+  <div class="grid g2">${DB.vorlagen.whatsapp.map((t, i) => [t, i]).sort((a, b) => (b[0].name === empfohleneVorlage(ev)) - (a[0].name === empfohleneVorlage(ev))).map(([t, i]) => { const txt = fill(t.text, ev); const em = t.name === empfohleneVorlage(ev); return `<div class="card${em ? " empf" : ""}"><h3 style="margin-top:0">${esc(t.name)}${em ? `<span class="badge-empf">jetzt passend</span>` : ""}</h3><div class="tpl">${esc(txt)}</div>
   <div class="row"><button class="btn small" data-c="${i}">Kopieren</button>${ev.kunde.telefon ? `<a class="btn small wa" target="_blank" href="https://wa.me/${waNumber(ev.kunde.telefon)}?text=${encodeURIComponent(txt)}">In WhatsApp öffnen</a>` : ""}</div></div>`; }).join("")}
   <div class="card"><h3 style="margin-top:0">✨ Eigene Nachricht mit KI</h3><p class="small muted">Beschreib kurz, was du schreiben willst. Die lokale KI (Ollama) formuliert es locker im Du-Ton.</p>
   <textarea id="aiWish" rows="2" placeholder="z. B. Frag nach, ob sie die Location schon fest haben und ob es eine Lichtanlage vor Ort gibt"></textarea>
@@ -938,6 +953,13 @@ function vorlagen() {
 }
 
 /* ---------- Einstellungen ---------- */
+// Leiste mit Sprungzielen zu allen Bereichen einer langen Seite
+function sprungLeiste() {
+  const hs = $$(".card > h2, .card > .head > h2", app); if (hs.length < 4) return;
+  hs.forEach((h, i) => h.closest(".card").id ||= "abschnitt" + i);
+  $(".head", app).insertAdjacentHTML("afterend", `<div class="jump">${hs.map(h => `<a href="#" data-j="${h.closest(".card").id}">${esc(h.textContent)}</a>`).join("")}</div>`);
+  $$(".jump a", app).forEach(a => a.onclick = e => { e.preventDefault(); document.getElementById(a.dataset.j).scrollIntoView({ behavior: "smooth", block: "start" }); });
+}
 async function einstellungen() {
   const S = DB.settings;
   app.innerHTML = `<div class="head"><div><h1>Einstellungen</h1><p class="sub">Deine Grunddaten. Einmal eintragen, überall verwendet.</p></div></div>
@@ -950,7 +972,7 @@ async function einstellungen() {
   <div class="f2">${input("restFaelligTageVorher", "Rest fällig (Tage vor Event)", "number")}${input("angebotGueltigTage", "Angebot gültig (Tage)", "number")}</div>
   ${input("verlaengerung", "Verlängerungsstunde (Text oder Betrag)")}
   <h3>Logo</h3><div class="row"><img src="${logoUrl()}" style="max-height:60px"><input type="file" id="logo" accept="image/*" style="max-width:260px">${S.logo ? `<button class="btn small" id="logoDel">Standard-Logo nutzen</button>` : ""}</div></div>
-  <div class="card"><div class="head"><h2>Preisliste</h2><button class="btn small" id="katAdd">+ Position</button></div>
+  <div class="card" style="grid-column:1/-1"><div class="head"><h2>Preisliste</h2><button class="btn small" id="katAdd">+ Position</button></div>
   <p class="small muted">Leer lassen = „nach Absprache“. Diese Preise landen automatisch in neuen Angeboten.</p>
   <table>${S.katalog.map((k, i) => `<tr><td><input data-p="katalog.${i}.name">${k.inhalt ? `<textarea data-inh="${i}" rows="${k.inhalt.length + 1}" class="small" style="margin-top:4px" placeholder="Inhalt, eine Zeile pro Punkt">${esc(k.inhalt.join("\n"))}</textarea>` : ""}</td><td style="width:120px;vertical-align:top"><input type="number" step="0.01" data-p="katalog.${i}.preis" placeholder="offen"></td><td style="width:40px;vertical-align:top"><button class="btn small" data-kdel="${i}">✕</button></td></tr>`).join("")}</table>
   <p class="small muted">Paketinhalte erscheinen im Angebot und im Vertrag. Wer ein DJ-Paket und die Fotobox bucht, bekommt Requisiten, Hintergründe und Drucklayout automatisch gratis.</p></div>
@@ -1007,6 +1029,7 @@ async function einstellungen() {
   $("#imp").onchange = e => { const f = e.target.files[0]; if (!f) return; f.text().then(t => { if (JSON.parse(t).format === "dj-hendrix-dashboard/events") return termineImportieren(f); if (!confirm("Alle aktuellen Daten durch die Sicherung ersetzen?")) return; DB = JSON.parse(t); save(true).then(() => location.reload()); }); };
   setupIntegrations();
   setupUpdates();
+  sprungLeiste();
   const r = await fetch("/api/ollama/models").then(r => r.json()).catch(() => ({ models: [] }));
   const sel = $("#model"); if (!sel) return;
   sel.innerHTML = r.models.length ? r.models.map(m => `<option>${esc(m)}</option>`).join("") : `<option value="">Kein Modell gefunden</option>`;
@@ -1228,6 +1251,35 @@ async function postfach() {
     $("#auto").textContent = "✨ Alle mit KI prüfen"; toast(`${neu} neue Anfrage(n) übernommen`);
   };
   if (MAILS) list(); else load();
+}
+
+/* ---------- Hilfe ---------- */
+function ablaufSchritte() {
+  return `<div class="steps">${[["1 · Anfrage", "kommt per Mail (Postfach) oder du legst sie an: „📞 Erstgespräch“ oder „+ Neue Anfrage“."],
+    ["2 · Erstgespräch", "Reiter „② Vorgespräch“: Fragen durchgehen und abhaken. Alles landet automatisch im Angebot und Vertrag."],
+    ["3 · Angebot", "Reiter „③ Angebot“: Paket ist schon drin. „📄 Angebot als PDF“ und per Mail oder WhatsApp schicken."],
+    ["4 · Vertrag", "Reiter „④ Vertrag“: fertig ausgefüllt. Als PDF schicken, unterschrieben zurück = abhaken."],
+    ["5 · Gebucht", "Status oben auf „Gebucht“: Termin im Kalender ohne ❓. Anzahlung abhaken, Erinnerungen kommen von selbst."],
+    ["6 · Nach dem Event", "Reiter „⑥ Zahlung & Rechnung“: Rechnung in MeinBüro, Danke-Nachricht, Status „Erledigt“."]]
+    .map(([t, x]) => `<div><b>${t}</b><span class="small">${x}</span></div>`).join("")}</div>`;
+}
+function hilfe() {
+  const q = (f, a) => `<details style="margin:6px 0"><summary><strong>${f}</strong></summary><p class="small" style="margin:6px 0 0 16px">${a}</p></details>`;
+  app.innerHTML = `<div class="head"><div><h1>Hilfe</h1><p class="sub">Alles Wichtige auf einen Blick.</p></div></div>
+  <div class="card"><h2>So läuft eine Anfrage</h2>${ablaufSchritte()}</div>
+  <div class="grid g2" style="margin-top:16px"><div class="card"><h2>Wo finde ich …?</h2>
+  ${[["Alle Kunden und Termine", "Anfragen & Events"], ["Neue Mails von der Website", "Postfach"], ["Termine im Monat oder Jahr", "Kalender"], ["Alle Angebote, Verträge, Rechnungen als Liste", "Dokumente in der Seitenleiste"],
+     ["Preise, Pakete, Paketinhalte", "Einstellungen → Preisliste"], ["Argumente fürs Gespräch", "Einstellungen → Argumente fürs Gespräch"], ["WhatsApp-Texte, Mustervertrag", "Texte & Vorlagen"],
+     ["Deine Adresse, Bank, Logo", "Einstellungen → Dein Business"], ["Updates", "unten links in der Seitenleiste"]].map(([a, b]) => `<div class="list-item"><span>${a}</span><span class="muted">${b}</span></div>`).join("")}</div>
+  <div class="card"><h2>Häufige Fragen</h2>
+  ${q("Wird alles automatisch gespeichert?", "Ja, jede Eingabe sofort. Es gibt keinen Speichern-Knopf in den Anfragen.")}
+  ${q("Wie verschicke ich ein Angebot oder einen Vertrag?", "In der Anfrage auf „📄 … als PDF“ klicken und im Druckfenster „Als PDF sichern“ wählen. Dann „✉ Per E-Mail senden“ und die PDF anhängen, oder über „⑤ WhatsApp & E-Mail“ verschicken.")}
+  ${q("Was bedeutet das ❓ im Kalender?", "Der Termin ist noch nicht bestätigt. Sobald du oben in der Anfrage „Gebucht“ wählst, verschwindet es.")}
+  ${q("Wie bekomme ich die Termine in Apple Kalender?", "Apple Kalender → Ablage → Neues Kalenderabonnement → <code>http://127.0.0.1:8787/calendar.ics</code> eintragen, Aktualisieren: alle 15 Minuten.")}
+  ${q("Ich habe mich vertippt oder etwas gelöscht.", "Jeden Tag wird automatisch eine Sicherung angelegt. Unter Einstellungen → Datensicherung kannst du jederzeit eine Sicherung herunterladen oder einspielen.")}
+  ${q("Wo liegen meine Daten?", "Nur auf deinem Mac: Benutzerordner → Library → Application Support → DJ-Hendrix-Dashboard. Diesen Ordner nicht löschen.")}
+  ${q("Wie bekomme ich die neueste Version?", "Unten links „Nach Updates suchen“, dann „⬇︎ Update holen“. Deine Daten bleiben erhalten.")}
+  </div></div>`;
 }
 
 /* ---------- Modal ---------- */
