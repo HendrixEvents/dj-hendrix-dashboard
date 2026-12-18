@@ -307,6 +307,7 @@ function eventPage(id, tab = "details") {
   const ev = getEv(id);
   if (!ev) return go("#/events");
   if (ev.neu) { delete ev.neu; save(); }
+  if (ev.paket == null && ev.typ === "Hochzeit" && ev.leistungen.dj) { ev.paket = "basis"; syncLeistungen(ev); }
   const tabs = [["details", "Details"], ["vorgespraech", "Vorgespräch"], ...(ev.typ === "Hochzeit" ? [["hochzeit", "Hochzeit"]] : []), ["angebot", "Angebot"], ["vertrag", "Vertrag"], ["nachrichten", "WhatsApp & E-Mail"], ["rechnung", "Zahlung & Rechnung"]];
   app.innerHTML = `<div class="head"><div><a href="#/events" class="small">‹ Alle Anfragen</a><h1>${esc(ev.typ)}: ${esc(kundeName(ev))}</h1>
   <p class="sub">${ev.datum ? fmtLong(ev.datum) : "Datum noch offen"}${ev.location ? " · " + esc(ev.location) : ""}</p></div>
@@ -423,6 +424,11 @@ function leitfadenFeld(ev, [p, l, typ = "text", hint = ""]) {
   if (typ.startsWith("select:")) return `<div><label>${esc(l)}</label><select data-p="${p}"><option value="">–</option>${typ.slice(7).split("|").map(o => `<option>${esc(o)}</option>`).join("")}</select>${h}</div>`;
   return `<div><label>${esc(l)}</label><input data-p="${p}" type="${typ}">${h}</div>`;
 }
+// Argumente für das Gespräch (Einstellungen → Argumente fürs Gespräch)
+function stuetzen(id) {
+  const a = DB.settings.argumente?.[id] || []; if (!a.length) return "";
+  return `<details class="tip"${id === "paket" ? " open" : ""}><summary>💡 Argumente, warum sich ein Profi lohnt</summary><ul>${a.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>`;
+}
 const leitfadenFuer = ev => LEITFADEN.map(s => ({ ...s, f: s.f.filter(f => !f[4] || f[4].includes(ev.typ)) }));
 function tabVorgespraech(ev, el) {
   ev.vorgespraech ||= {}; ev.vorgespraech.done ||= {};
@@ -434,7 +440,7 @@ function tabVorgespraech(ev, el) {
   <div style="height:6px;background:var(--line,#eee);border-radius:4px;margin-top:10px"><div style="height:6px;width:${Math.round(fertig / secs.length * 100)}%;background:var(--accent);border-radius:4px"></div></div>
   <div class="small muted" style="margin-top:4px">${fertig} von ${secs.length} Themen besprochen</div></div>
   <div class="grid g2">${secs.map(s => `<div class="card${ev.vorgespraech.done[s.id] ? " vg-done" : ""}"><div class="head"><h2 style="margin:0">${esc(s.t)}</h2><label class="check small" style="margin:0"><input type="checkbox" data-p="vorgespraech.done.${s.id}"> besprochen</label></div>
-  ${s.f.map(f => leitfadenFeld(ev, f)).join("")}</div>`).join("")}</div>`;
+  ${stuetzen(s.id)}${s.f.map(f => leitfadenFeld(ev, f)).join("")}</div>`).join("")}</div>`;
   bindFields(el, ev, f => {
     const p = f.dataset.p;
     if (p === "paket" || p === "typ" || p.startsWith("leistungen.")) { syncLeistungen(ev); if (p === "typ") return eventPage(ev.id, "vorgespraech"); tabVorgespraech(ev, el); }
@@ -930,6 +936,8 @@ async function einstellungen() {
   <div id="msState" class="small muted"></div>
   <label>Anwendungs-ID (Client-ID)</label><input id="msClient" autocomplete="off" placeholder="z. B. 1a2b3c4d-…">
   <div class="row" style="margin-top:10px"><button class="btn small" id="msSave">Speichern</button><button class="btn small primary" id="msLogin">Mit Hotmail verbinden</button><button class="btn small danger" id="msLogout">Trennen</button></div><div id="msCode"></div></div></div>
+  <div class="card"><h2>Argumente fürs Gespräch</h2><p class="small muted" style="margin-top:-6px">Erscheinen im Leitfaden fürs Vorgespräch beim jeweiligen Thema. Ein Punkt pro Zeile.</p>
+  ${LEITFADEN.map(s => `<label>${esc(s.t)}</label><textarea data-arg="${s.id}" rows="3">${esc((S.argumente?.[s.id] || []).join("\n"))}</textarea>`).join("")}</div>
   <div class="card" id="updCard"><h2>Updates</h2><div id="updInfo" class="small muted">Prüfe auf neue Version …</div>
   <div class="row" style="margin-top:10px"><button class="btn small" id="updCheck">Nach Updates suchen</button><button class="btn small primary hidden" id="updGo">⬇︎ Update holen</button></div>
   <details style="margin-top:10px"><summary class="small">Nur nötig, wenn dein GitHub-Repository privat ist</summary>
@@ -945,6 +953,7 @@ async function einstellungen() {
   bindFields(app, S);
   $("#logo").onchange = e => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { S.logo = r.result; save(); einstellungen(); route(); }; r.readAsDataURL(f); };
   $("#logoDel") && ($("#logoDel").onclick = () => { S.logo = ""; save(); einstellungen(); });
+  $$("[data-arg]", app).forEach(t => t.onchange = () => { S.argumente ||= {}; S.argumente[t.dataset.arg] = t.value.split("\n").map(x => x.trim()).filter(Boolean); save(); });
   $$("[data-inh]", app).forEach(t => t.onchange = () => { S.katalog[t.dataset.inh].inhalt = t.value.split("\n").map(x => x.trim()).filter(Boolean); save(); });
   $("#katAdd").onclick = () => { S.katalog.push({ id: uid(), name: "Neue Leistung", preis: null }); save(); einstellungen(); };
   $$("[data-kdel]", app).forEach(b => b.onclick = () => { S.katalog.splice(b.dataset.kdel, 1); save(); einstellungen(); });

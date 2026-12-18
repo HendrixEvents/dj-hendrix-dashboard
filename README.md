@@ -79,7 +79,7 @@ Die App richtet die KI selbst ein: Beim Start wird die Ollama-App gestartet und,
 
 Unter Einstellungen → Preisliste stehen drei DJ-Pakete (Basis ab 1.200 €, Ambiente ab 1.500 €, Premium ab 1.900 €) mit ihren Inhalten. Die Inhalte erscheinen im Angebot und im Vertrag. Wer ein Paket und die Fotobox bucht, bekommt Requisiten, Hintergründe und Drucklayout automatisch gratis (Kombi-Vorteil). Verlängerung: 100 € je Stunde vor oder nach der Spielzeit.
 
-**📞 Erstgespräch** (Übersicht) legt eine neue Anfrage an und öffnet den Leitfaden mit allen Fragen zum Abhaken. Jede Antwort wird sofort gespeichert und fließt in Angebot, Vertrag („Absprachen aus dem Vorgespräch“) und den druckbaren Ablaufplan. Den Leitfaden gibt es bei jeder Anfrage im Reiter „Vorgespräch“.
+**📞 Erstgespräch** (Übersicht) legt eine neue Anfrage an und öffnet den Leitfaden mit allen Fragen zum Abhaken. Jede Antwort wird sofort gespeichert und fließt in Angebot, Vertrag („Absprachen aus dem Vorgespräch“) und den druckbaren Ablaufplan. Den Leitfaden gibt es bei jeder Anfrage im Reiter „Vorgespräch“. Bei jedem Thema stehen „💡 Argumente, warum sich ein Profi lohnt“ (Ausfallsicherheit, DJ-Netzwerk, Erfahrung …), änderbar unter Einstellungen → Argumente fürs Gespräch.
 
 ## Anfragen vom Website-Formular
 
