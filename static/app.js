@@ -784,7 +784,7 @@ function tabAngebot(ev, el) {
     <div class="f3" style="grid-template-columns:repeat(4,1fr)"><div><label>Anzahlung (leer = ${DB.settings.anzahlungProzent} %)</label><input type="number" id="anz" value="${ev.anzahlung ?? ""}" placeholder="${anzahlungBetrag(ev)}"></div>
     ${ev.leistungen.dj ? `<div><label>Jede weitere Stunde (€)</label><input type="number" step="0.01" id="verl" value="${ev.verlaengerung ?? ""}" placeholder="Standard: ${esc(String(DB.settings.verlaengerung))}"><div class="small muted" style="margin-top:2px">Vor oder nach der Spielzeit. Leer lassen = Standard.</div></div>` : ""}
     <div><label>Angebotsnummer</label><input value="${esc(ev.angebot.nr || "wird beim Erstellen vergeben")}" disabled></div><div><label>Angebotsdatum</label><input value="${fmtDate(ev.angebot.datum)}" disabled></div></div>
-    <div class="row" style="margin-top:16px"><button class="btn primary" id="pdf">📄 Angebot als PDF</button><button class="btn" id="mail">✉ Per E-Mail senden</button><button class="btn" id="kopie">Text kopieren</button></div>
+    <div class="row" style="margin-top:16px"><button class="btn primary" id="pdf">📄 Angebot als PDF</button><button class="btn" id="mail">✉ Per E-Mail senden</button><button class="btn wa" id="waSend">💬 Per WhatsApp senden</button><button class="btn" id="kopie">Text kopieren</button></div>
     <p class="small muted">„Angebot als PDF“ öffnet die Druckansicht. Dort „Als PDF sichern“ wählen und die Datei an die E-Mail hängen.</p></div>`;
     $$("input[data-i]", el).forEach(inp => inp.onchange = () => { const p = ev.positionen[inp.dataset.i]; p[inp.dataset.k] = inp.dataset.k === "text" ? inp.value : (inp.value === "" ? null : Number(inp.value)); if (p.kid === "dj-einzel" && ev.einzel && inp.dataset.k !== "menge") ev.einzel[inp.dataset.k] = p[inp.dataset.k]; save(); render(); });
     $$("[data-del]", el).forEach(b => b.onclick = () => { ev.positionen.splice(b.dataset.del, 1); save(); render(); });
@@ -803,6 +803,7 @@ function tabAngebot(ev, el) {
     $("#anz").onchange = e => { ev.anzahlung = e.target.value === "" ? null : Number(e.target.value); save(); };
     $("#pdf").onclick = () => { ensureAngebotNr(ev); printDoc(angebotHTML(ev), `Angebot ${ev.angebot.nr}`); render(); };
     $("#mail").onclick = () => { ensureAngebotNr(ev); mailto(ev, DB.vorlagen.emailAngebot); if (ev.status === "Anfrage") setStatus(ev, "Angebot"); render(); };
+    $("#waSend").onclick = () => { ensureAngebotNr(ev); waSenden(ev, "angebot"); };
     $("#kopie").onclick = () => { ensureAngebotNr(ev); copy(fill(DB.vorlagen.emailAngebot.text, ev)); };
   };
   render();
@@ -955,13 +956,14 @@ function tabVertrag(ev, el) {
     ${ev.vertrag.manuell ? `<div class="note">Du hast diesen Vertrag von Hand angepasst. Er aktualisiert sich deshalb nicht mehr automatisch.</div>` : `<div class="info">✨ Der Vertrag füllt sich automatisch aus deinem Mustervertrag und den Daten dieser Anfrage und ist immer aktuell. Willst du nur für diesen Kunden etwas ändern, schreib einfach im Text unten.</div>`}
     ${fehlt.length ? `<div class="note">Es fehlen noch: ${fehlt.join(", ")}. <a href="#/event/${ev.id}/details">Details ergänzen</a> · <a href="#/event/${ev.id}/angebot">Preise ergänzen</a></div>` : `<div class="info">✅ Alle wichtigen Angaben sind vorhanden.</div>`}
     <textarea id="vt" rows="22" style="font-family:ui-monospace,Menlo,monospace;font-size:13px">${esc(vertragText(ev))}</textarea>
-    <div class="row" style="margin-top:14px"><button class="btn primary" id="pdf">📄 Vertrag als PDF</button><button class="btn" id="mail">✉ Per E-Mail senden</button>
+    <div class="row" style="margin-top:14px"><button class="btn primary" id="pdf">📄 Vertrag als PDF</button><button class="btn" id="mail">✉ Per E-Mail senden</button><button class="btn wa" id="waSend">💬 Per WhatsApp senden</button>
     <label class="check" style="margin-left:12px"><input type="checkbox" id="sig" ${ev.vertrag.unterschrieben ? "checked" : ""}> Unterschrieben zurück</label></div>
     ${ev.vertrag.datum ? `<p class="small muted">Zuletzt erstellt am ${fmtDate(ev.vertrag.datum)}.</p>` : ""}</div>`;
     $("#vt").oninput = e => { ev.vertrag.text = e.target.value; if (!ev.vertrag.manuell) { ev.vertrag.manuell = true; save(); render(); $("#vt").focus(); } else save(); };
     $("#reset") && ($("#reset").onclick = () => { if (confirm("Deine Änderungen an diesem Vertrag verwerfen?")) { ev.vertrag.manuell = false; ev.vertrag.text = ""; save(); render(); } });
     $("#pdf").onclick = () => { stampVertrag(ev); printDoc(vertragHTML(ev), "Vertrag " + kundeName(ev)); render(); };
     $("#mail").onclick = () => { stampVertrag(ev); mailto(ev, DB.vorlagen.emailVertrag); if (["Anfrage", "Angebot"].includes(ev.status)) setStatus(ev, "Vertrag"); eventPage(ev.id, "vertrag"); };
+    $("#waSend").onclick = () => { stampVertrag(ev); waSenden(ev, "vertrag"); };
     $("#sig").onchange = e => { ev.vertrag.unterschrieben = e.target.checked; if (e.target.checked) setStatus(ev, "Gebucht"); save(); eventPage(ev.id, "vertrag"); };
   };
   render();
@@ -975,6 +977,25 @@ function stampVertrag(ev) {
 }
 
 /* --- Nachrichten --- */
+// PDF + WhatsApp: WhatsApp kann keine Datei per Link anhängen, daher zwei kurze Schritte
+function waSenden(ev, art) {
+  if (!ev.kunde.telefon) return toast("Beim Kunden ist noch keine Telefonnummer eingetragen (① Kunde & Event)");
+  const vertrag = art === "vertrag", name = vertrag ? "Vertrag " + kundeName(ev) : "Angebot " + ev.angebot.nr;
+  const text = vertrag
+    ? `Hallo ${ev.kunde.vorname || ""}, hier ist euer Vertrag für den ${fmtDate(ev.datum)} 😊 Unterschreiben geht direkt im PDF: am iPhone PDF öffnen → Stift-Symbol → „+“ → „Unterschrift hinzufügen“ (am Mac in „Vorschau“, sonst mit dem kostenlosen Adobe Acrobat Reader). Schick mir die unterschriebene PDF einfach hier zurück. Die Anzahlung von ${eur(anzahlungBetrag(ev))} bitte bis zum ${fmtDate(anzahlungFaellig(ev))}. Liebe Grüße, ${DB.settings.firma.name}`
+    : `Hallo ${ev.kunde.vorname || ""}, wie besprochen schicke ich dir hier mein Angebot${ev.datum ? " für den " + fmtDate(ev.datum) : ""} 😊 Schau es dir in Ruhe an und sag mir einfach, welches Paket am besten zu euch passt. Bei Fragen melde dich gern! Liebe Grüße, ${DB.settings.firma.name}`;
+  const url = `https://wa.me/${waNumber(ev.kunde.telefon)}?text=${encodeURIComponent(text)}`;
+  modal(`<h2 style="margin-top:0">💬 ${vertrag ? "Vertrag" : "Angebot"} per WhatsApp senden</h2>
+    <ol style="line-height:1.7;padding-left:20px">
+    <li><button class="btn small primary" id="waPdf">📄 PDF erstellen</button><br><span class="small muted">Im Druckfenster unten links „PDF“ → „Als PDF sichern“ wählen und in „Downloads“ speichern (Name: „${esc(name)}“).</span></li>
+    <li><a class="btn small wa" id="waGo" target="_blank" href="${url}">💬 WhatsApp-Chat öffnen</a><br><span class="small muted">Der Text ist schon eingetragen${vertrag ? ", inklusive Anleitung zum Unterschreiben" : ""}.</span></li>
+    <li>Die PDF aus „Downloads“ ins Chatfenster ziehen und auf Senden drücken.</li></ol>
+    <div class="row" style="justify-content:flex-end"><button class="btn small" id="waZu">Fertig</button></div>`);
+  $("#waPdf").onclick = () => printDoc(vertrag ? vertragHTML(ev) : angebotHTML(ev), name);
+  $("#waGo").onclick = () => { ev.verlauf ||= []; ev.verlauf.push({ datum: todayISO(), text: (vertrag ? "Vertrag" : "Angebot") + " per WhatsApp geschickt" });
+    if (vertrag && ["Anfrage", "Angebot"].includes(ev.status)) setStatus(ev, "Vertrag"); else if (!vertrag && ev.status === "Anfrage") setStatus(ev, "Angebot"); save(); };
+  $("#waZu").onclick = () => { closeModal(); eventPage(ev.id, vertrag ? "vertrag" : "angebot"); };
+}
 function waNumber(t) {
   let n = String(t || "").replace(/[^\d+]/g, "");
   if (n.startsWith("+")) n = n.slice(1); else if (n.startsWith("00")) n = n.slice(2); else if (n.startsWith("0")) n = "49" + n.slice(1);
