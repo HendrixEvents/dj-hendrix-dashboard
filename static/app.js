@@ -180,11 +180,48 @@ function dashboard() {
     <div class="card"><h2>Zu erledigen</h2>${todos.slice(0, 8).map(([e, t]) => `<div class="list-item" data-id="${e.id}"><div><strong>${esc(t)}</strong><div class="small muted">${esc(kundeName(e))} · ${esc(e.typ)} · ${fmtDate(e.datum)}</div></div><span>›</span></div>`).join("") || `<div class="empty">Alles erledigt 🎉</div>`}</div>
   </div>`;
   aiBanner();
+  updateBanner();
   $$(".kpi", app).forEach(k => k.onclick = () => go(k.dataset.h));
   $$("[data-id]", app).forEach(k => k.onclick = () => go("#/event/" + k.dataset.id));
   $("#newBtn").onclick = () => { const e = newEvent(); DB.events.push(e); save(); go("#/event/" + e.id); };
   $("#aiBtn").onclick = aiImport;
 }
+/* ---------- Updates von GitHub ---------- */
+async function updateCheck(force) {
+  if (!force && window._upd && Date.now() - window._upd.t < 6 * 3600e3) return window._upd.r;
+  const r = await fetch("/api/update/check", { method: "POST" }).then(r => r.json()).catch(e => ({ error: e.message }));
+  window._upd = { t: Date.now(), r }; return r;
+}
+async function updateInstall(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = "Lade Update …"; }
+  const r = await fetch("/api/update/install", { method: "POST" }).then(r => r.json()).catch(e => ({ error: e.message }));
+  if (r.error) { toast(r.error); if (btn) { btn.disabled = false; btn.textContent = "⬇︎ Update holen"; } return; }
+  toast(`Update installiert, Dashboard startet neu …`);
+  await new Promise(res => setTimeout(res, 2500));
+  for (let i = 0; i < 40; i++) { try { if ((await fetch("/api/rev")).ok) break; } catch {} await new Promise(res => setTimeout(res, 500)); }
+  window._upd = null; location.reload();
+}
+const changesHTML = r => r.changes?.length ? `<ul class="small" style="margin:6px 0 0">${r.changes.map(c => `<li>${esc(c)}</li>`).join("")}</ul>` : "";
+async function updateBanner() {
+  const r = await updateCheck(false);
+  const box = $(".grid.g4", app); if (!r?.available || !box || $("#updBan")) return;
+  box.insertAdjacentHTML("beforebegin", `<div class="info" id="updBan" style="margin-bottom:16px">✨ Es gibt eine neue Version des Dashboards. <button class="btn small primary" id="updBanGo">Update holen</button> <a href="#/einstellungen" class="small">Was ist neu?</a></div>`);
+  $("#updBanGo").onclick = e => updateInstall(e.target);
+}
+async function setupUpdates() {
+  const show = r => {
+    const info = $("#updInfo"); if (!info) return;
+    $("#updGo").classList.toggle("hidden", !r.available || !!r.error);
+    info.innerHTML = r.error ? `<span class="note" style="display:block">${esc(r.error)}</span>`
+      : r.available ? `<strong>Neue Version verfügbar</strong> (${esc(r.latest)}${r.date ? ", " + fmtDate(r.date.slice(0, 10)) : ""}). Deine Daten bleiben beim Update erhalten.${changesHTML(r)}`
+      : `Du hast die neueste Version (${esc(r.local)}) ✅`;
+  };
+  show(await updateCheck(false));
+  $("#updCheck").onclick = async () => { $("#updInfo").textContent = "Prüfe …"; show(await updateCheck(true)); };
+  $("#updGo").onclick = e => updateInstall(e.target);
+  $("#ghTokSave").onclick = async () => { await fetch("/api/update/token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: $("#ghTok").value }) }); $("#ghTok").value = ""; toast("Schlüssel gespeichert"); show(await updateCheck(true)); };
+}
+
 // Hinweis, solange die lokale KI noch eingerichtet wird
 async function aiBanner(target) {
   const st = await fetch("/api/ollama/setup").then(r => r.json()).catch(() => null);
@@ -742,6 +779,8 @@ async function einstellungen() {
   <li>Klick unten auf <strong>„Verbindung testen“</strong>. Der Mac fragt einmal, ob das Dashboard „Mail“ steuern darf: <strong>OK</strong> klicken.</li></ol>
   <p class="small muted">Das Dashboard liest nur den Posteingang von Apple Mail. Es sendet und löscht nichts. Weiterleitungen an deine private Adresse werden auch erkannt, wenn das Konto in Apple Mail ist.</p>
   <button class="btn small primary" id="appleTest">Verbindung testen</button></div>
+  <label>Absender des Website-Formulars</label><input data-p="anfrageAbsender" placeholder="anfrage@hendrix-dj.de">
+  <p class="small muted" style="margin-top:2px">Mails von dieser Adresse sind immer Anfragen und werden ohne KI direkt ausgelesen. Mehrere Adressen mit Komma trennen.</p>
   <label>Postfach automatisch prüfen alle … Tage</label><select data-p="mailIntervallTage">${[1, 2, 3, 7].map(n => `<option value="${n}">${n === 7 ? "7 (einmal pro Woche)" : n}</option>`).join("")}</select>
   <div id="msBox"><details><summary class="small">Anleitung Microsoft-Registrierung</summary><ol class="small">
   <li><a href="https://entra.microsoft.com" target="_blank">entra.microsoft.com</a> öffnen (funktioniert nur mit einem Konto, das Zugriff auf ein Microsoft-Verzeichnis hat).</li>
@@ -751,6 +790,14 @@ async function einstellungen() {
   <div id="msState" class="small muted"></div>
   <label>Anwendungs-ID (Client-ID)</label><input id="msClient" autocomplete="off" placeholder="z. B. 1a2b3c4d-…">
   <div class="row" style="margin-top:10px"><button class="btn small" id="msSave">Speichern</button><button class="btn small primary" id="msLogin">Mit Hotmail verbinden</button><button class="btn small danger" id="msLogout">Trennen</button></div><div id="msCode"></div></div></div>
+  <div class="card" id="updCard"><h2>Updates</h2><div id="updInfo" class="small muted">Prüfe auf neue Version …</div>
+  <div class="row" style="margin-top:10px"><button class="btn small" id="updCheck">Nach Updates suchen</button><button class="btn small primary hidden" id="updGo">⬇︎ Update holen</button></div>
+  <details style="margin-top:10px"><summary class="small">Nur nötig, wenn dein GitHub-Repository privat ist</summary>
+  <ol class="small"><li>Öffne <a href="https://github.com/settings/personal-access-tokens/new" target="_blank">github.com → Neuer Zugangsschlüssel</a>.</li>
+  <li>Name z. B. „DJ Dashboard Update“, Ablauf so lang wie möglich, bei <strong>Repository access</strong> „Only select repositories“ → <strong>dj-hendrix-dashboard</strong>.</li>
+  <li>Bei <strong>Permissions → Contents</strong> „Read-only“ wählen, dann „Generate token“.</li>
+  <li>Den Schlüssel hier einfügen und speichern. Er bleibt nur auf deinem Mac.</li></ol>
+  <div class="row"><input id="ghTok" type="password" autocomplete="off" placeholder="github_pat_…" style="flex:1"><button class="btn small" id="ghTokSave">Speichern</button></div></details></div>
   <div class="card"><h2>Lokale KI (Ollama)</h2><p class="small muted">Wird für „E-Mail-Anfrage einfügen“ und KI-Nachrichten genutzt. Läuft komplett auf deinem Mac.</p>
   <label>Modell</label><select data-p="ollamaModel" id="model"><option value="">wird geladen …</option></select><div id="ollamaInfo" class="small muted"></div>
   <h3>Datensicherung</h3><p class="small muted">Alle Daten liegen auf deinem Mac unter <code>~/Library/Application Support/DJ-Hendrix-Dashboard</code>, mit täglicher automatischer Sicherung. Updates der App löschen sie nicht.</p>
@@ -763,6 +810,7 @@ async function einstellungen() {
   $("#exp").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(DB, null, 1)], { type: "application/json" })); a.download = `dj-hendrix-sicherung-${todayISO()}.json`; a.click(); };
   $("#imp").onchange = e => { const f = e.target.files[0]; if (!f) return; f.text().then(t => { if (JSON.parse(t).format === "dj-hendrix-dashboard/events") return termineImportieren(f); if (!confirm("Alle aktuellen Daten durch die Sicherung ersetzen?")) return; DB = JSON.parse(t); save(true).then(() => location.reload()); }); };
   setupIntegrations();
+  setupUpdates();
   const r = await fetch("/api/ollama/models").then(r => r.json()).catch(() => ({ models: [] }));
   const sel = $("#model"); if (!sel) return;
   sel.innerHTML = r.models.length ? r.models.map(m => `<option>${esc(m)}</option>`).join("") : `<option value="">Kein Modell gefunden</option>`;
@@ -828,25 +876,42 @@ async function ollama(prompt, json = false) {
   const d = await r.json(); if (!r.ok) throw new Error(d.error || "KI-Fehler");
   return d.text;
 }
+const formAbsender = () => String(DB.settings.anfrageAbsender ?? "anfrage@hendrix-dj.de").toLowerCase().split(/[,;\s]+/).filter(Boolean);
+const istFormular = m => !!m?.from && formAbsender().includes(m.from.toLowerCase());
+async function formularLesen(m) {
+  const r = await fetch("/api/parse-form", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: m.text, replyTo: m.replyTo || "" }) }).then(r => r.json()).catch(() => ({}));
+  return r.result && (r.result.vorname || r.result.email) ? r.result : null;
+}
+// Gibt es zu dieser Anfrage schon ein Event (z. B. aus dem Termin-Import)? Dann nicht doppelt anlegen.
+function vorhandenesEvent(j) {
+  const mail = (j.email || "").toLowerCase(), name = `${j.vorname || ""} ${j.nachname || ""}`.trim().toLowerCase();
+  return DB.events.find(e => e.datum && e.datum === j.datum && ((mail && (e.kunde.email || "").toLowerCase() === mail) || (name && kundeName(e).toLowerCase() === name)));
+}
 async function anfrageAusText(txt, meta = {}) {
+  let j = istFormular(meta) ? await formularLesen(meta) : null;
+  if (j) {
+    const da = vorhandenesEvent(j);
+    if (da) { if (!da.kunde.email && j.email) da.kunde.email = j.email; if (!da.kunde.telefon && j.telefon) da.kunde.telefon = j.telefon; da.verlauf ||= []; da.verlauf.push({ datum: todayISO(), text: "Website-Anfrage aus dem Postfach zugeordnet" }); da.anfrageText ||= txt; save(); return da; }
+  } else {
   const out = await ollama(`Lies die folgende Anfrage an einen DJ und gib NUR JSON zurück mit diesen Feldern (leere Zeichenkette, wenn unbekannt):
 {"vorname":"","nachname":"","email":"","telefon":"","strasse":"","plz":"","ort":"","typ":"Hochzeit|Geburtstag|Firmenfeier|Fotobox-Vermietung|Sonstiges","datum":"YYYY-MM-DD","beginn":"HH:MM","ende":"HH:MM","location":"","locationAdresse":"","personen":"","fotobox":"nein|digital|druck","besonderheiten":"","partner1":"","partner2":""}
 Heute ist ${(meta.received || todayISO()).slice(0, 10)}. Wenn kein Jahr genannt ist, nimm das nächste passende Datum in der Zukunft.
 ${meta.from ? `Absender: ${meta.fromName || ""} <${meta.from}>` : ""}
 Anfrage:
 """${txt}"""`, true);
-  const j = JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1));
+  j = JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1));
+  }
   const e = newEvent({
     typ: TYPEN.includes(j.typ) ? j.typ : "Sonstiges", datum: /^\d{4}-\d\d-\d\d$/.test(j.datum) ? j.datum : "", beginn: /^\d\d:\d\d$/.test(j.beginn) ? j.beginn : "", ende: /^\d\d:\d\d$/.test(j.ende) ? j.ende : "",
     location: j.location || "", locationAdresse: j.locationAdresse || "", personen: String(j.personen || "").replace(/\D/g, ""), besonderheiten: j.besonderheiten || "",
-    notizen: "Original-Anfrage:\n" + txt, quelle: meta.from ? "E-Mail" : "E-Mail", created: (meta.received || todayISO()).slice(0, 10)
+    notizen: "Original-Anfrage:\n" + txt, quelle: j.quelle || "E-Mail", created: (meta.received || todayISO()).slice(0, 10)
   });
-  Object.assign(e.kunde, { vorname: j.vorname || "", nachname: j.nachname || "", email: j.email || meta.from || "", telefon: j.telefon || "", strasse: j.strasse || "", plz: j.plz || "", ort: j.ort || "" });
+  Object.assign(e.kunde, { vorname: j.vorname || "", nachname: j.nachname || "", email: j.email || meta.replyTo || (istFormular(meta) ? "" : meta.from) || "", telefon: j.telefon || "", strasse: j.strasse || "", plz: j.plz || "", ort: j.ort || "" });
   if (["digital", "druck"].includes(j.fotobox)) e.leistungen.fotobox = j.fotobox;
   if (e.typ === "Fotobox-Vermietung") { e.leistungen.dj = false; e.leistungen.technik = false; if (e.leistungen.fotobox === "nein") e.leistungen.fotobox = "digital"; }
-  Object.assign(e.hochzeit, { partner1: j.partner1 || "", partner2: j.partner2 || "" });
+  Object.assign(e.hochzeit, { partner1: j.partner1 || "", partner2: j.partner2 || "", musikwuensche: j.musik || "" });
   e.positionen = vorschlagPositionen(e);
-  e.verlauf = [{ datum: todayISO(), text: meta.from ? "Anfrage aus Hotmail übernommen" : "Anfrage per KI aus Nachricht angelegt" }];
+  e.verlauf = [{ datum: todayISO(), text: j.quelle === "Website" ? "Website-Anfrage aus dem Postfach übernommen" : meta.from ? "Anfrage aus dem Postfach übernommen" : "Anfrage per KI aus Nachricht angelegt" }];
   e.anfrageText = txt;
   DB.events.push(e); save();
   antwortEntwurf(e).catch(() => {}); // persönliche Antwort im Hintergrund vorbereiten
@@ -909,7 +974,7 @@ async function postfach() {
   const st = await fetch("/api/mail/status").then(r => r.json());
   const since = window._since || addDays(todayISO(), -90);
   app.innerHTML = `<div class="head"><div><h1>Postfach</h1><p class="sub">Anfragen aus ${esc(st.account || "deinem Postfach")} direkt übernehmen.</p></div>
-  ${st.connected ? `<div class="row"><label class="small muted" style="margin:0">Mails seit</label><input type="date" id="since" value="${since}" style="width:160px"><button class="btn" id="load">↻ Abrufen</button><button class="btn primary" id="auto">✨ Alle mit KI prüfen</button></div>` : ""}</div>
+  ${st.connected ? `<div class="row"><label class="small muted" style="margin:0">Mails seit</label><input type="date" id="since" value="${since}" style="width:160px"><button class="btn" id="load">↻ Abrufen</button><select id="mFilter" style="width:auto"><option value="anfragen">Nur Anfragen</option><option value="web">Nur Website-Formular</option><option value="alle">Alle Mails</option></select><button class="btn primary" id="auto">✨ Alle mit KI prüfen</button></div>` : ""}</div>
   ${st.connected ? `<div class="card" style="padding:6px 10px" id="mlist"><div class="empty">Klick auf „Abrufen“.</div></div>` : `<div class="card"><h2>Noch nicht verbunden</h2><p>Verbinde dein Postfach einmalig unter <a href="#/einstellungen">Einstellungen → Postfach</a>.</p></div>`}`;
   if (!st.connected) return;
   const ws = await fetch("/api/worker/status").then(r => r.json());
@@ -918,19 +983,25 @@ async function postfach() {
   const list = () => {
     const box = $("#mlist"); if (!box) return;
     if (!MAILS) return;
-    const rows = MAILS.filter(m => !DB.mail.ignored[m.id]);
-    box.innerHTML = rows.length ? `<table><tr><th>Datum</th><th>Von</th><th>Betreff</th><th>KI</th><th></th></tr>${rows.map(m => {
+    const f = window._mFilter || "anfragen";
+    MAILS.forEach(m => { if (istFormular(m)) DB.mail.klass[m.id] = true; });
+    const rows = MAILS.filter(m => !DB.mail.ignored[m.id] && (f === "alle" || (f === "web" ? istFormular(m) : DB.mail.klass[m.id] !== false)));
+    const offenWeb = MAILS.filter(m => istFormular(m) && !DB.mail.imported[m.id] && !DB.mail.ignored[m.id]).length;
+    $("#webAll")?.remove();
+    if (offenWeb) box.insertAdjacentHTML("beforebegin", `<div class="info small" id="webAll">📝 ${offenWeb} Anfrage(n) vom Website-Formular noch nicht übernommen. <button class="btn small primary" id="webGo">Alle übernehmen</button></div>`);
+    $("#webGo") && ($("#webGo").onclick = async () => { for (const m of MAILS.filter(m => istFormular(m) && !DB.mail.imported[m.id] && !DB.mail.ignored[m.id])) await importMail(m); });
+    box.innerHTML = rows.length ? `<table><tr><th>Datum</th><th>Von</th><th>Betreff</th><th>Art</th><th></th></tr>${rows.map(m => {
       const ev = DB.mail.imported[m.id] && getEv(DB.mail.imported[m.id]); const k = DB.mail.klass[m.id];
-      return `<tr><td class="small">${fmtDate(m.received.slice(0, 10))}</td><td><strong>${esc(m.fromName || m.from)}</strong><div class="small muted">${esc(m.from)}</div></td>
+      return `<tr><td class="small">${fmtDate(m.received.slice(0, 10))}</td><td><strong>${esc(ev && istFormular(m) ? kundeName(ev) : m.fromName || m.from)}</strong><div class="small muted">${esc(m.replyTo || m.from)}</div></td>
       <td><a href="#" data-show="${esc(m.id)}">${esc(m.subject)}</a><div class="small muted">${esc(m.preview)}</div></td>
-      <td class="small">${k === true ? "🎉 Anfrage" : k === false ? "<span class='muted'>keine Anfrage</span>" : ""}</td>
+      <td class="small">${istFormular(m) ? "📝 Website" : k === true ? "🎉 Anfrage" : k === false ? "<span class='muted'>keine Anfrage</span>" : "<span class='muted'>ungeprüft</span>"}</td>
       <td class="right">${ev ? `<a class="btn small" href="#/event/${ev.id}">Öffnen ›</a>` : `<div class="row" style="justify-content:flex-end"><button class="btn small primary" data-imp="${esc(m.id)}">Übernehmen</button><button class="btn small" data-ign="${esc(m.id)}">Ausblenden</button></div>`}</td></tr>`; }).join("")}</table>` : `<div class="empty">Keine Mails im Zeitraum</div>`;
     $$("[data-imp]", box).forEach(b => b.onclick = () => importMail(MAILS.find(m => m.id === b.dataset.imp), b));
     $$("[data-ign]", box).forEach(b => b.onclick = () => { DB.mail.ignored[b.dataset.ign] = true; save(); list(); });
     $$("[data-show]", box).forEach(a => a.onclick = ev => { ev.preventDefault(); const m = MAILS.find(x => x.id === a.dataset.show); modal(`<h2>${esc(m.subject)}</h2><p class="small muted">${esc(m.fromName)} &lt;${esc(m.from)}&gt; · ${fmtDate(m.received.slice(0, 10))}</p><div class="tpl">${esc(m.text)}</div><div class="row"><button class="btn" id="mClose">Schließen</button></div>`); $("#mClose").onclick = closeModal; });
   };
   const importMail = async (m, btn) => {
-    btn && (btn.textContent = "KI liest …", btn.disabled = true);
+    btn && (btn.textContent = istFormular(m) ? "Lese …" : "KI liest …", btn.disabled = true);
     try { const e = await anfrageAusText(`Betreff: ${m.subject}\n\n${m.text}`, m); DB.mail.imported[m.id] = e.id; save(); list(); toast(`${kundeName(e)} übernommen`); }
     catch (err) { toast(err.message); btn && (btn.textContent = "Übernehmen", btn.disabled = false); }
   };
@@ -942,10 +1013,13 @@ async function postfach() {
     MAILS = r.messages; list();
   };
   $("#load").onclick = load;
+  $("#mFilter").value = window._mFilter || "anfragen";
+  $("#mFilter").onchange = () => { window._mFilter = $("#mFilter").value; list(); };
   $("#auto").onclick = async () => {
     if (!MAILS) await load();
-    const todo = MAILS.filter(m => !DB.mail.imported[m.id] && !DB.mail.ignored[m.id] && DB.mail.klass[m.id] === undefined);
     let n = 0, neu = 0;
+    for (const m of MAILS.filter(m => istFormular(m) && !DB.mail.imported[m.id] && !DB.mail.ignored[m.id])) { await importMail(m); neu++; }
+    const todo = MAILS.filter(m => !istFormular(m) && !DB.mail.imported[m.id] && !DB.mail.ignored[m.id] && DB.mail.klass[m.id] === undefined);
     for (const m of todo) {
       $("#auto").textContent = `Prüfe ${++n}/${todo.length} …`;
       try {

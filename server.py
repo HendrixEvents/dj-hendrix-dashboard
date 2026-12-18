@@ -11,6 +11,7 @@ import os
 import shutil
 import sys
 import threading
+import time
 import urllib.parse
 import urllib.request
 import webbrowser
@@ -20,6 +21,8 @@ from pathlib import Path
 from integrations import ApiError, AppleMail, Hotmail, MailHub, MeinBuero, Secrets
 from ollama_setup import OllamaSetup
 from worker import Worker
+from formparser import parse_form
+from updater import Updater, UpdateError
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
@@ -34,6 +37,7 @@ OLLAMA = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
 
 LOCK = threading.Lock()
 SECRETS = Secrets(DATA)
+UPDATER = Updater(ROOT, SECRETS)
 MB = MeinBuero(SECRETS)
 MS = Hotmail(SECRETS)
 AI = OllamaSetup(OLLAMA)
@@ -283,6 +287,16 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send(200, MS.status())
         if self.path == "/api/mail/test":
             return self._api(MAIL.test)
+        if self.path == "/api/update/check":
+            return self._api(UPDATER.check)
+        if self.path == "/api/update/install":
+            return self._api(UPDATER.install)
+        if self.path == "/api/update/token":
+            SECRETS.update(gh_token=(self._body().get("token") or "").strip() or None)
+            return self._send(200, {"ok": True})
+        if self.path == "/api/parse-form":
+            b = self._body()
+            return self._send(200, {"result": parse_form(b.get("text", ""), b.get("replyTo", ""))})
         if self.path == "/api/ms/login":
             return self._api(MS.start_login)
         if self.path == "/api/ms/logout":
@@ -314,9 +328,14 @@ def migrate_old_data():
 def main():
     DATA.mkdir(parents=True, exist_ok=True)
     migrate_old_data()
-    try:
-        srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    except OSError:
+    srv = None
+    for _ in range(20 if os.environ.pop("DJ_RESTART", "") else 1):  # nach Update: kurz warten, bis der Port frei ist
+        try:
+            srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+            break
+        except OSError:
+            time.sleep(0.5)
+    if srv is None:
         # Läuft schon (z. B. per Autostart): nur den Browser öffnen
         print("Das Dashboard läuft bereits, öffne den Browser …")
         if "--no-browser" not in sys.argv:

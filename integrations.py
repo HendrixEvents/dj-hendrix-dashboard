@@ -266,7 +266,7 @@ class Hotmail:
     def messages(self, since, max_count=500):
         flt = urllib.parse.quote(f"receivedDateTime ge {since}T00:00:00Z")
         url = (f"/me/mailFolders/inbox/messages?$filter={flt}&$orderby=receivedDateTime%20desc&$top=50"
-               "&$select=id,subject,from,receivedDateTime,body,bodyPreview,isRead")
+               "&$select=id,subject,from,replyTo,receivedDateTime,body,bodyPreview,isRead")
         out = []
         while url and len(out) < max_count:
             r = self.graph("GET", url)
@@ -274,10 +274,14 @@ class Hotmail:
                 frm = (m.get("from") or {}).get("emailAddress", {})
                 text = (m.get("body") or {}).get("content") or m.get("bodyPreview") or ""
                 if (m.get("body") or {}).get("contentType") == "html":
+                    text = re.sub(r"(?i)<br\s*/?>|</(p|div|tr|li|h\d)>", "\n", text)
+                    text = re.sub(r"(?i)</t[dh]>", "\t", text)
                     text = html.unescape(re.sub(r"<[^>]+>", " ", text))
+                    text = re.sub(r"[ \xa0]{2,}", " ", text)
                 text = re.sub(r"\n{3,}", "\n\n", text).strip()
                 out.append({"id": m["id"], "subject": m.get("subject") or "(ohne Betreff)",
                             "from": frm.get("address", ""), "fromName": frm.get("name", ""),
+                            "replyTo": ((m.get("replyTo") or [{}])[0].get("emailAddress") or {}).get("address", ""),
                             "received": m.get("receivedDateTime", ""), "preview": m.get("bodyPreview", "")[:200],
                             "text": text[:8000], "isRead": m.get("isRead", False)})
             url = r.get("@odata.nextLink")
@@ -302,7 +306,11 @@ on run argv
 				set c to content of m
 				if (length of c) > 6000 then set c to text 1 thru 6000 of c
 				set secs to ((date received of m) - cutoff) as integer
-				set out to out & (message id of m) & US & (subject of m) & US & (sender of m) & US & secs & US & c & RS
+				set rt to ""
+				try
+					set rt to (reply to of m) as string
+				end try
+				set out to out & (message id of m) & US & (subject of m) & US & (sender of m) & US & secs & US & rt & US & c & RS
 				set n to n + 1
 			end try
 		end repeat
@@ -323,10 +331,11 @@ def parse_apple_output(out, cutoff_ts):
     msgs = []
     for rec in out.split("\x1e"):
         parts = rec.split("\x1f")
-        if len(parts) < 5:
+        if len(parts) < 6:
             continue
-        mid, subject, sender, secs, text = parts[0], parts[1], parts[2], parts[3], "\x1f".join(parts[4:])
+        mid, subject, sender, secs, rt, text = parts[0], parts[1], parts[2], parts[3], parts[4], "\x1f".join(parts[5:])
         name, addr = parse_sender(sender)
+        reply_to = parse_sender(rt)[1] if rt.strip() else ""
         try:
             ts = cutoff_ts + int(float(secs.replace(",", ".")))
         except ValueError:
@@ -334,7 +343,8 @@ def parse_apple_output(out, cutoff_ts):
         received = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
         text = re.sub(r"\n{3,}", "\n\n", text.replace("\r", "\n")).strip()
         msgs.append({"id": "apple:" + mid.strip(), "subject": subject.strip() or "(ohne Betreff)", "from": addr,
-                     "fromName": name, "received": received, "preview": text[:200], "text": text[:8000], "isRead": True})
+                     "fromName": name, "replyTo": reply_to if reply_to != addr else "", "received": received, "preview": text[:200],
+                     "text": text[:8000], "isRead": True})
     msgs.sort(key=lambda m: m["received"], reverse=True)
     return msgs
 

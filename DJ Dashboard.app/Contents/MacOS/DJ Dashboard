@@ -1,0 +1,28 @@
+#!/bin/bash
+# Startet das DJ Hendrix Dashboard (falls nötig) und öffnet es im Browser.
+URL="http://127.0.0.1:8787/"
+LABEL="de.dj-hendrix.dashboard"
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+APP="$HOME/Library/Application Support/DJ-Hendrix-Dashboard/app"
+up() { curl -s -m 2 -o /dev/null "$URL"; }
+
+if ! up; then
+  if [ -f "$PLIST" ] && [ -f "$APP/server.py" ]; then
+    launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null || launchctl kickstart -k "gui/$(id -u)/$LABEL" 2>/dev/null
+  else
+    # Noch nicht eingerichtet: Programmordner neben dieser App suchen und einrichten
+    SRC="$(cd "$(dirname "$0")/../../.." && pwd)"
+    if [ -f "$SRC/install.sh" ]; then
+      bash "$SRC/install.sh" || true
+    else
+      osascript -e 'display alert "DJ Dashboard ist noch nicht eingerichtet" message "Bitte im Programmordner einmal „Autostart einrichten.command“ doppelklicken. Danach startet diese App das Dashboard."' >/dev/null
+      exit 1
+    fi
+  fi
+  for i in $(seq 1 30); do up && break; sleep 0.5; done
+fi
+if up; then
+  open "$URL"
+else
+  osascript -e 'display alert "DJ Dashboard startet nicht" message "Bitte einmal „Autostart einrichten.command“ im Programmordner doppelklicken. Protokoll: ~/Library/Logs/dj-hendrix-dashboard.log"' >/dev/null
+fi

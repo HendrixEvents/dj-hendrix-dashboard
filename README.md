@@ -25,11 +25,17 @@ Doppelklick auf **„Autostart einrichten.command“** (beim ersten Mal wieder �
 - meldet neue Anfragen als **Mac-Mitteilung** und erinnert einmal am Tag ab 9 Uhr an offene Aufgaben (Anfrage offen, Angebot nachfassen, Anzahlung überfällig, Event in einer Woche oder morgen, Danke und Rechnung nach dem Event),
 - bleibt der Apple-Kalender immer aktuell.
 
-Öffnen: `http://127.0.0.1:8787` im Browser (am besten als Dock-App). Stoppen: **„Autostart entfernen.command“**. Protokoll bei Problemen: `~/Library/Logs/dj-hendrix-dashboard.log`.
+Außerdem liegt danach das Programm **„DJ Dashboard“** auf deinem Schreibtisch und in deinem Benutzerordner unter „Programme“. Doppelklick darauf öffnet das Dashboard (und startet es, falls es nicht läuft). Tipp: einfach ins Dock ziehen.
+
+Stoppen: **„Autostart entfernen.command“**. Protokoll bei Problemen: `~/Library/Logs/dj-hendrix-dashboard.log`.
 
 ## Update auf eine neue Version
 
-Neue ZIP herunterladen, entpacken und den alten App-Ordner ersetzen. Deine Daten bleiben erhalten, denn sie liegen getrennt von der App (siehe unten). Nach dem Ersetzen fragt macOS evtl. noch einmal nach „Dennoch öffnen“. **Mit Autostart:** danach einmal „Autostart einrichten.command“ doppelklicken, das übernimmt die neue Version.
+**Einfach im Dashboard:** Gibt es eine neue Version, erscheint auf der Übersicht „Es gibt eine neue Version“. Klick auf **„Update holen“**, das Dashboard lädt sie von GitHub, ersetzt die Programmdateien und startet in wenigen Sekunden neu. Deine Daten bleiben unverändert. Manuell geht es unter **Einstellungen → Updates**.
+
+Ist dein GitHub-Repository privat, braucht das Dashboard einmalig einen Lese-Schlüssel. Die Anleitung steht unter Einstellungen → Updates. Bei einem öffentlichen Repository ist nichts nötig.
+
+Ohne Autostart bzw. als Notlösung: neue ZIP herunterladen, entpacken und einmal „Autostart einrichten.command“ doppelklicken.
 
 ## Was die App kann
 
@@ -68,6 +74,12 @@ Zugangsdaten liegen nur in `secrets.json` im Datenordner auf deinem Mac.
 ## Lokale KI
 
 Die App richtet die KI selbst ein: Beim Start wird die Ollama-App gestartet und, falls noch kein Modell da ist, einmalig `llama3.1:8b` (ca. 5 GB) heruntergeladen. Den Fortschritt siehst du auf der Übersicht, ein Terminal brauchst du nicht. Ist Ollama gar nicht installiert, zeigt die App einen Link zu ollama.com. Das Modell wählst du unter Einstellungen.
+
+## Anfragen vom Website-Formular
+
+Mails vom Kontaktformular auf hendrix-dj.de kommen von **anfrage@hendrix-dj.de**. Diese erkennt das Dashboard immer als Anfrage, ohne KI: Name, E-Mail, Telefon, Anlass, Datum, Ort, Gäste, Leistungen, Fotobox und Musikwünsche werden direkt aus der Mail gelesen. Der Kunde wird aus dem Formular bzw. „Antwort an“ übernommen. Gibt es zum Datum schon ein Event mit dem gleichen Namen (z. B. aus dem Termin-Import), wird die Mail nur zugeordnet und nicht doppelt angelegt.
+
+Mails, die Kunden direkt an dich schreiben, prüft weiterhin die lokale KI. Im **Postfach** kannst du oben filtern: „Nur Anfragen“, „Nur Website-Formular“ oder „Alle Mails“. Die Absenderadresse des Formulars lässt sich unter Einstellungen → Postfach ändern.
 
 ## Bestehende Anfragen aus dem Postfach
 

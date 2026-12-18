@@ -18,6 +18,7 @@ window.DEFAULTS = {
     verlaengerung: "nach Absprache",
     ollamaModel: "",
     mailIntervallTage: 3,
+    anfrageAbsender: "anfrage@hendrix-dj.de",
     mailQuelle: "apple",
     katalog: [
       { id: "dj-hochzeit", name: "DJ-Paket Hochzeit (inkl. Ton- und Lichttechnik)", preis: null },

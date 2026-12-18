@@ -16,6 +16,7 @@ import threading
 import time
 import urllib.request
 
+from formparser import parse_form
 from integrations import ApiError
 
 TYPEN = ["Hochzeit", "Geburtstag", "Firmenfeier", "Fotobox-Vermietung", "Sonstiges"]
@@ -95,9 +96,9 @@ class Worker:
         today = dt.date.today().isoformat()
         text = f"Betreff: {m['subject']}\n\n{m['text']}"
         return {
-            "id": uid(), "created": (m.get("received") or today)[:10], "status": "Anfrage", "typ": typ, "quelle": "E-Mail",
+            "id": uid(), "created": (m.get("received") or today)[:10], "status": "Anfrage", "typ": typ, "quelle": j.get("quelle") or "E-Mail",
             "kunde": {"vorname": j.get("vorname", ""), "nachname": j.get("nachname", ""), "strasse": j.get("strasse", ""),
-                      "plz": j.get("plz", ""), "ort": j.get("ort", ""), "email": j.get("email") or m.get("from", ""),
+                      "plz": j.get("plz", ""), "ort": j.get("ort", ""), "email": j.get("email") or m.get("replyTo") or m.get("from", ""),
                       "telefon": j.get("telefon", "")},
             "datum": valid(j.get("datum"), r"\d{4}-\d\d-\d\d"), "beginn": valid(j.get("beginn"), r"\d\d:\d\d"),
             "ende": valid(j.get("ende"), r"\d\d:\d\d"), "location": j.get("location", ""),
@@ -105,7 +106,7 @@ class Worker:
             "besonderheiten": j.get("besonderheiten", ""), "notizen": "Original-Anfrage:\n" + text,
             "leistungen": {"dj": dj, "technik": dj, "fotobox": fotobox, "requisiten": False, "layout": False},
             "hochzeit": {"partner1": j.get("partner1", ""), "partner2": j.get("partner2", ""), "trauung": "", "ablauf": "",
-                         "eroeffnungstanz": "", "musikwuensche": "", "nogos": "", "ansprechpartner": ""},
+                         "eroeffnungstanz": "", "musikwuensche": j.get("musik", ""), "nogos": "", "ansprechpartner": ""},
             "positionen": [{"kid": k, "text": kat[k]["name"], "menge": 1, "preis": kat[k].get("preis")} for k in kids if k in kat],
             "anzahlung": None, "angebot": {"nr": "", "datum": ""}, "vertrag": {"datum": "", "unterschrieben": False, "manuell": False, "text": ""},
             "zahlung": {"anzahlung": False, "rest": False, "rechnungNr": "", "meinbuero": False},
@@ -113,6 +114,33 @@ class Worker:
             "anfrageText": text, "neu": True,
             "antwort": {"status": "fertig", "text": antwort, "datum": today} if antwort else {"status": "fehler"},
         }
+
+    @staticmethod
+    def existing_event(db, j):
+        mail = (j.get("email") or "").lower()
+        name = " ".join(x for x in [j.get("vorname"), j.get("nachname")] if x).strip().lower()
+        for e in db.get("events", []):
+            k = e.get("kunde", {})
+            if not j.get("datum") or e.get("datum") != j.get("datum"):
+                continue
+            if (mail and (k.get("email") or "").lower() == mail) or \
+                    (name and " ".join(x for x in [k.get("vorname"), k.get("nachname")] if x).strip().lower() == name):
+                return e
+        return None
+
+    def extract(self, m):
+        return self.ask_json(
+            "Lies die folgende Anfrage an einen DJ und gib NUR JSON zurück mit diesen Feldern (leere Zeichenkette, wenn unbekannt):\n"
+            '{"vorname":"","nachname":"","email":"","telefon":"","strasse":"","plz":"","ort":"","typ":"Hochzeit|Geburtstag|Firmenfeier|Fotobox-Vermietung|Sonstiges",'
+            '"datum":"YYYY-MM-DD","beginn":"HH:MM","ende":"HH:MM","location":"","locationAdresse":"","personen":"","fotobox":"nein|digital|druck","besonderheiten":"","partner1":"","partner2":""}\n'
+            f"Heute ist {m['received'][:10]}. Wenn kein Jahr genannt ist, nimm das nächste passende Datum in der Zukunft.\n"
+            f"Absender: {m['fromName']} <{m['from']}>\nAnfrage:\n\"\"\"Betreff: {m['subject']}\n\n{m['text']}\"\"\"")
+
+    def reply_draft(self, firma, m):
+        return self.ask(
+            f"Du bist {firma}, ein DJ. Schreibe eine persönliche, kurze Antwort (WhatsApp-tauglich, Du-Ton, 4–7 Sätze, 1–2 Emojis) auf diese Anfrage. "
+            "Bedanke dich mit Namen, geh konkret auf Datum, Anlass, Ort und Wünsche ein, sag dass du gern ein Angebot schickst, und frag nur nach fehlenden Infos. "
+            f'Unterschreibe mit "{firma}". Gib nur die Nachricht aus.\nAnfrage:\n"""{m["text"][:4000]}"""').strip()
 
     def check_mail(self, force=False):
         if not self.ms.connected():
@@ -127,29 +155,42 @@ class Worker:
         since = state.get("autoSince") or (dt.date.today() - dt.timedelta(days=3)).isoformat()
         msgs = [m for m in self.ms.messages(since, max_count=100) if m["id"] not in seen]
         firma = db.get("settings", {}).get("firma", {}).get("name", "DJ")
-        neu, klass = [], {}
+        neu, klass, created = [], {}, set()
+        ki_fehler = None
+        absender = db.get("settings", {}).get("anfrageAbsender") or "anfrage@hendrix-dj.de"
+        if isinstance(absender, list):
+            absender = ",".join(absender)
+        absender = [a.strip().lower() for a in re.split(r"[,;\s]+", absender) if a.strip()]
         for m in msgs:
+            if (m.get("from") or "").lower() in absender:
+                # Website-Formular: immer eine Anfrage, Felder direkt auslesen (keine KI nötig)
+                klass[m["id"]] = True
+                j = parse_form(m["text"], m.get("replyTo", ""))
+                if not j or not (j.get("vorname") or j.get("email")):
+                    try:
+                        j = self.extract(m)
+                    except Exception:
+                        j = j or {"email": m.get("replyTo", ""), "quelle": "Website"}
+                try:
+                    antwort = self.reply_draft(firma, m)
+                except Exception:
+                    antwort = ""
+                neu.append((m, j, antwort))
+                continue
             try:
                 k = self.ask_json("Ist diese E-Mail eine Anfrage an einen DJ oder eine Fotobox-Vermietung (Buchung, Preisanfrage, "
                                   'Verfügbarkeit für eine Feier)? Antworte NUR mit JSON {"anfrage": true} oder {"anfrage": false}.\n'
                                   f"Betreff: {m['subject']}\nVon: {m['from']}\n{m['text'][:2500]}")
-            except Exception as e:  # Ollama aus? Später erneut versuchen
-                return f"KI nicht erreichbar: {e}"
+            except Exception as e:  # Ollama aus? Diese Mails beim nächsten Lauf erneut prüfen
+                ki_fehler = f"KI nicht erreichbar: {e}"
+                break
             ist = bool(k.get("anfrage"))
             klass[m["id"]] = ist
             if not ist:
                 continue
-            j = self.ask_json(
-                "Lies die folgende Anfrage an einen DJ und gib NUR JSON zurück mit diesen Feldern (leere Zeichenkette, wenn unbekannt):\n"
-                '{"vorname":"","nachname":"","email":"","telefon":"","strasse":"","plz":"","ort":"","typ":"Hochzeit|Geburtstag|Firmenfeier|Fotobox-Vermietung|Sonstiges",'
-                '"datum":"YYYY-MM-DD","beginn":"HH:MM","ende":"HH:MM","location":"","locationAdresse":"","personen":"","fotobox":"nein|digital|druck","besonderheiten":"","partner1":"","partner2":""}\n'
-                f"Heute ist {m['received'][:10]}. Wenn kein Jahr genannt ist, nimm das nächste passende Datum in der Zukunft.\n"
-                f"Absender: {m['fromName']} <{m['from']}>\nAnfrage:\n\"\"\"Betreff: {m['subject']}\n\n{m['text']}\"\"\"")
+            j = self.extract(m)
             try:
-                antwort = self.ask(
-                    f"Du bist {firma}, ein DJ. Schreibe eine persönliche, kurze Antwort (WhatsApp-tauglich, Du-Ton, 4–7 Sätze, 1–2 Emojis) auf diese Anfrage. "
-                    "Bedanke dich mit Namen, geh konkret auf Datum, Anlass, Ort und Wünsche ein, sag dass du gern ein Angebot schickst, und frag nur nach fehlenden Infos. "
-                    f'Unterschreibe mit "{firma}". Gib nur die Nachricht aus.\nAnfrage:\n"""{m["text"][:4000]}"""').strip()
+                antwort = self.reply_draft(firma, m)
             except Exception:
                 antwort = ""
             neu.append((m, j, antwort))
@@ -162,16 +203,31 @@ class Worker:
             for m, j, antwort in neu:
                 if m["id"] in mail["imported"]:
                     continue
+                da = self.existing_event(db, j)
+                if da:  # schon vorhanden (z. B. aus dem Termin-Import): nur zuordnen und leere Kontaktdaten ergänzen
+                    k = da.setdefault("kunde", {})
+                    for f in ("email", "telefon"):
+                        if not k.get(f) and j.get(f):
+                            k[f] = j[f]
+                    da.setdefault("verlauf", []).append({"datum": dt.date.today().isoformat(), "text": "Anfrage aus dem Postfach zugeordnet"})
+                    mail["imported"][m["id"]] = da["id"]
+                    continue
                 ev = self.build_event(db, m, j, antwort)
+                created.add(m["id"])
                 db.setdefault("events", []).append(ev)
                 mail["imported"][m["id"]] = ev["id"]
-            mail["autoSince"] = (dt.date.today() - dt.timedelta(days=2)).isoformat()
-            mail["lastAuto"] = dt.datetime.now().isoformat(timespec="minutes")
+            if not ki_fehler:
+                mail["autoSince"] = (dt.date.today() - dt.timedelta(days=2)).isoformat()
+                mail["lastAuto"] = dt.datetime.now().isoformat(timespec="minutes")
         self.db_update(apply)
         for m, j, _ in neu:
+            if m["id"] not in created:
+                continue
             name = " ".join(x for x in [j.get("vorname"), j.get("nachname")] if x) or m.get("fromName") or m["from"]
             notify("🎉 Neue Anfrage", f"{name}: {j.get('typ') or 'Anfrage'} am {fmt(j.get('datum'))}")
-        return f"{len(msgs)} neue Mail(s) geprüft, {len(neu)} Anfrage(n) angelegt"
+        if ki_fehler:
+            return f"{len(created)} Anfrage(n) angelegt, Rest später: {ki_fehler}"
+        return f"{len(msgs)} neue Mail(s) geprüft, {len(created)} Anfrage(n) angelegt"
 
     # ------------------------------------------------------------ Erinnerungen
     def reminders(self):
