@@ -179,10 +179,24 @@ function dashboard() {
     <div class="card"><h2>Nächste Termine</h2>${kommend.slice(0, 6).map(evItem).join("") || `<div class="empty">Noch keine Termine</div>`}</div>
     <div class="card"><h2>Zu erledigen</h2>${todos.slice(0, 8).map(([e, t]) => `<div class="list-item" data-id="${e.id}"><div><strong>${esc(t)}</strong><div class="small muted">${esc(kundeName(e))} · ${esc(e.typ)} · ${fmtDate(e.datum)}</div></div><span>›</span></div>`).join("") || `<div class="empty">Alles erledigt 🎉</div>`}</div>
   </div>`;
+  aiBanner();
   $$(".kpi", app).forEach(k => k.onclick = () => go(k.dataset.h));
   $$("[data-id]", app).forEach(k => k.onclick = () => go("#/event/" + k.dataset.id));
   $("#newBtn").onclick = () => { const e = newEvent(); DB.events.push(e); save(); go("#/event/" + e.id); };
   $("#aiBtn").onclick = aiImport;
+}
+// Hinweis, solange die lokale KI noch eingerichtet wird
+async function aiBanner(target) {
+  const st = await fetch("/api/ollama/setup").then(r => r.json()).catch(() => null);
+  if (!st || st.status === "bereit") return;
+  const box = target || $(".grid.g4", app); if (!box || $("#aiBan")) return;
+  const html = st.status === "laedt" ? `🤖 Die KI wird eingerichtet: ${st.percent} % heruntergeladen. Das passiert nur einmal, du kannst nebenbei schon arbeiten.<div style="height:6px;background:#fff;border-radius:4px;margin-top:6px"><div style="height:6px;width:${st.percent}%;background:var(--accent);border-radius:4px"></div></div>`
+    : st.status === "fehlt" ? `🤖 Für die KI-Knöpfe fehlt noch Ollama. Lade es kostenlos von <a href="https://ollama.com/download" target="_blank">ollama.com</a>, öffne es einmal und klick dann <a href="#" id="aiRetry">hier</a>.`
+    : st.status === "fehler" ? `🤖 ${esc(st.message)} <a href="#" id="aiRetry">Erneut versuchen</a>`
+    : `🤖 Die KI wird vorbereitet …`;
+  box.insertAdjacentHTML("beforebegin", `<div class="info" id="aiBan" style="margin-bottom:16px">${html}</div>`);
+  $("#aiRetry") && ($("#aiRetry").onclick = async e => { e.preventDefault(); await fetch("/api/ollama/setup", { method: "POST" }); $("#aiBan").remove(); setTimeout(() => aiBanner(target), 1500); });
+  if (["laedt", "startet", "unbekannt"].includes(st.status)) setTimeout(() => { $("#aiBan")?.remove(); if (location.hash.includes("dashboard") || !location.hash || target) aiBanner(target); }, 4000);
 }
 function evItem(e) {
   const d = e.datum ? new Date(e.datum + "T12:00") : null;
@@ -697,7 +711,9 @@ async function einstellungen() {
   sel.innerHTML = r.models.length ? r.models.map(m => `<option>${esc(m)}</option>`).join("") : `<option value="">Kein Modell gefunden</option>`;
   if (r.models.length && !r.models.includes(S.ollamaModel)) { S.ollamaModel = r.models[0]; save(); }
   sel.value = S.ollamaModel;
-  $("#ollamaInfo").innerHTML = r.models.length ? "Ollama läuft ✅" : "Ollama ist nicht erreichbar. Starte die Ollama-App und lade ein Modell, z. B. im Terminal: <code>ollama pull llama3.1:8b</code>";
+  $("#ollamaInfo").innerHTML = r.models.length ? "Ollama läuft ✅" : `<button class="btn small primary" id="aiSetup">KI automatisch einrichten</button> <span class="muted">startet Ollama und lädt das Modell (einmalig, ca. 5 GB)</span>`;
+  $("#aiSetup") && ($("#aiSetup").onclick = async () => { await fetch("/api/ollama/setup", { method: "POST" }); setTimeout(() => aiBanner($("#ollamaInfo")), 800); });
+  if (!r.models.length) aiBanner($("#ollamaInfo"));
 }
 
 async function setupIntegrations() {
@@ -736,7 +752,7 @@ async function setupIntegrations() {
 async function ollama(prompt, json = false) {
   if (!DB.settings.ollamaModel) {
     const r = await fetch("/api/ollama/models").then(r => r.json());
-    if (!r.models?.length) throw new Error("Ollama ist nicht erreichbar oder es ist kein Modell installiert. Siehe Einstellungen → Lokale KI.");
+    if (!r.models?.length) { fetch("/api/ollama/setup", { method: "POST" }); throw new Error("Die KI wird gerade eingerichtet (einmaliger Download). Den Fortschritt siehst du auf der Übersicht. Bitte gleich noch einmal versuchen."); }
     DB.settings.ollamaModel = r.models[0]; save();
   }
   const r = await fetch("/api/ollama/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: DB.settings.ollamaModel, prompt, json }) });

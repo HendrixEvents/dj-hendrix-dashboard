@@ -65,7 +65,7 @@ Zugangsdaten liegen nur in `secrets.json` im Datenordner auf deinem Mac.
 
 ## Lokale KI
 
-Ollama muss laufen und ein Modell geladen sein, z. B. `ollama pull llama3.1:8b` (passt gut auf ein MacBook Pro M4 Pro mit 24 GB). Das Modell wählst du unter Einstellungen.
+Die App richtet die KI selbst ein: Beim Start wird die Ollama-App gestartet und, falls noch kein Modell da ist, einmalig `llama3.1:8b` (ca. 5 GB) heruntergeladen. Den Fortschritt siehst du auf der Übersicht, ein Terminal brauchst du nicht. Ist Ollama gar nicht installiert, zeigt die App einen Link zu ollama.com. Das Modell wählst du unter Einstellungen.
 
 ## Bestehende Anfragen aus dem Postfach
 

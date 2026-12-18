@@ -18,6 +18,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from integrations import ApiError, Hotmail, MeinBuero, Secrets
+from ollama_setup import OllamaSetup
 from worker import Worker
 
 ROOT = Path(__file__).resolve().parent
@@ -35,6 +36,7 @@ LOCK = threading.Lock()
 SECRETS = Secrets(DATA)
 MB = MeinBuero(SECRETS)
 MS = Hotmail(SECRETS)
+AI = OllamaSetup(OLLAMA)
 
 
 def load_db():
@@ -202,6 +204,8 @@ class Handler(SimpleHTTPRequestHandler):
                 MB.token = None
             msg = "Verbindung zu MeinBüro gespeichert. Du kannst dieses Fenster schließen." if iid else "Keine Ownership-ID erhalten."
             return self._send(200, f"<!DOCTYPE html><meta charset=utf-8><body style='font-family:-apple-system;padding:40px'><h2>{msg}</h2><a href='/#/einstellungen'>Zurück zum Dashboard</a>", "text/html; charset=utf-8")
+        if path == "/api/ollama/setup":
+            return self._send(200, AI.state)
         if path == "/api/rev":
             with LOCK:
                 return self._send(200, {"rev": int(load_db().get("rev") or 0)})
@@ -253,6 +257,8 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         if not self._local_only():
             return
+        if self.path == "/api/ollama/setup":
+            return self._send(200, AI.ensure())
         if self.path == "/api/worker/run":
             if not WORKER.status["running"]:
                 threading.Thread(target=WORKER.run_once, args=(True,), daemon=True).start()
@@ -311,6 +317,7 @@ def main():
         return
     if "--no-worker" not in sys.argv:
         WORKER.start()
+    AI.ensure()  # lokale KI prüfen und bei Bedarf automatisch einrichten
     url = f"http://127.0.0.1:{PORT}/"
     print(f"DJ Hendrix Dashboard läuft: {url}")
     print(f"Kalender-Abo für Apple Kalender: {url}calendar.ics")
