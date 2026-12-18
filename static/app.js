@@ -671,16 +671,37 @@ function vorschlagPositionen(ev) {
   const pos = [];
   const add = (id, extra = {}) => k[id] && pos.push({ kid: id, text: k[id].name, menge: 1, preis: k[id].preis, ...(k[id].inhalt?.length ? { beschreibung: [...k[id].inhalt] } : {}), ...extra });
   if (ev.paket == null && ev.typ === "Hochzeit") ev.paket = "basis";
-  if (ev.leistungen.dj) add(ev.paket && k["paket-" + ev.paket] ? "paket-" + ev.paket : { Hochzeit: "dj-hochzeit", Firmenfeier: "dj-firma" }[ev.typ] || (ev.typ === "Fotobox-Vermietung" ? null : "dj-privat"));
+  if (ev.einzelpreis && ev.leistungen.dj) pos.push(einzelPos(ev));
+  else if (ev.leistungen.dj) add(ev.paket && k["paket-" + ev.paket] ? "paket-" + ev.paket : { Hochzeit: "dj-hochzeit", Firmenfeier: "dj-firma" }[ev.typ] || (ev.typ === "Fotobox-Vermietung" ? null : "dj-privat"));
   if (ev.leistungen.fotobox === "digital") add("fb-digital");
   if (ev.leistungen.fotobox === "druck") add("fb-druck");
   if (istKombi(ev)) { ev.leistungen.requisiten = ev.leistungen.layout = true; add("fb-requisiten", KOMBI("fb-requisiten")); add("fb-layout", KOMBI("fb-layout")); }
   else { if (ev.leistungen.requisiten) add("fb-requisiten"); if (ev.leistungen.layout) add("fb-layout"); }
-  add("anfahrt");
+  if (!ev.einzelpreis) add("anfahrt"); // beim Einzelpreis sind An- und Abfahrt schon enthalten
   return pos;
 }
+/* --- Einzelpreis statt 3 Pakete (für ältere Angebote) --- */
+const EINZEL_STANDARD = { text: "DJ-Service", leistungen: "Musikalische Begleitung der Veranstaltung\nStandard-Ton- und Lichttechnik\nFunkmikrofon für Reden und Ansprachen\nKompletter Auf- und Abbau\nAn- und Abfahrt" };
+function einzelPos(ev) {
+  ev.einzel ||= { ...(DB.settings.einzelVorlage || EINZEL_STANDARD), preis: null };
+  return { kid: "dj-einzel", text: ev.einzel.text || "DJ-Service", menge: 1, preis: ev.einzel.preis ?? null,
+    beschreibung: String(ev.einzel.leistungen || "").split("\n").map(x => x.trim()).filter(Boolean) };
+}
+function einzelUmschalten(ev, an) {
+  if (an && istKombi(ev)) ev.leistungen.requisiten = ev.leistungen.layout = false; // Kombi-Extras gibt es nur mit Paket
+  ev.einzelpreis = an;
+  ev.positionen = ev.positionen.filter(p => !/^(paket|dj)-/.test(p.kid || "") && p.kid !== "anfahrt" && !p.kombi);
+  syncLeistungen(ev);
+  ev.positionen.sort((a, b) => (b.kid === "dj-einzel") - (a.kid === "dj-einzel")); save();
+}
+function einzelAktualisieren(ev) {
+  const i = ev.positionen.findIndex(p => p.kid === "dj-einzel"), np = einzelPos(ev);
+  if (i >= 0) ev.positionen[i] = np; else ev.positionen.unshift(np);
+  DB.settings.einzelVorlage = { text: ev.einzel.text, leistungen: ev.einzel.leistungen }; // Vorlage fürs nächste Mal
+  save();
+}
 // Kombi-Vorteil: DJ-Paket + Fotobox = Requisiten, Hintergründe und Drucklayout gratis
-const istKombi = ev => !!ev.leistungen?.dj && !!ev.paket && ev.leistungen.fotobox !== "nein";
+const istKombi = ev => !ev.einzelpreis && !!ev.leistungen?.dj && !!ev.paket && ev.leistungen.fotobox !== "nein";
 const KOMBI = id => ({ preis: 0, kombi: true, text: (DB.settings.katalog.find(k => k.id === id)?.name || "") + " – gratis (Kombi-Vorteil DJ-Paket + Fotobox)" });
 function kombiSync(ev) {
   const kombi = istKombi(ev);
@@ -697,7 +718,7 @@ function kombiSync(ev) {
   else if (ev.leistungen.fotobox === "nein") ev.leistungen.requisiten = ev.leistungen.layout = false;
 }
 const PAKETE = () => DB.settings.katalog.filter(k => k.id.startsWith("paket-"));
-const AUTO_KIDS = ["paket-basis", "paket-ambiente", "paket-premium", "dj-hochzeit", "dj-privat", "dj-firma", "fb-digital", "fb-druck", "fb-requisiten", "fb-layout", "anfahrt"];
+const AUTO_KIDS = ["dj-einzel", "paket-basis", "paket-ambiente", "paket-premium", "dj-hochzeit", "dj-privat", "dj-firma", "fb-digital", "fb-druck", "fb-requisiten", "fb-layout", "anfahrt"];
 // Leistungen (Details) und Angebotspositionen synchron halten, eigene Preise bleiben erhalten
 function syncLeistungen(ev) {
   const want = vorschlagPositionen(ev);
@@ -730,7 +751,14 @@ function chipToggle(ev, item) {
 function tabAngebot(ev, el) {
   if (!ev.positionen.length) ev.positionen = vorschlagPositionen(ev);
   const render = () => {
-    el.innerHTML = `${mitPaketen(ev) || ev.typ === "Fotobox-Vermietung" ? `<div class="info" style="margin-bottom:16px">📄 Das Angebot zeigt dem Kunden automatisch <strong>${mitPaketen(ev) ? "alle 3 DJ-Pakete und beide Fotobox-Varianten" : "beide Fotobox-Varianten"}</strong> mit Gesamtpreisen. Hat sich der Kunde entschieden, wähl unten das Paket aus. Die Positionen gelten dann für Vertrag und Rechnung.${mitPaketen(ev) ? `<div style="margin-top:8px;max-width:360px">${paketWahl(ev)}</div>` : ""}</div>` : ""}<div class="card" style="margin-bottom:16px"><h2>Leistungen anklicken</h2><p class="small muted" style="margin-top:-6px">Einfach antippen, um eine Leistung ins Angebot zu nehmen oder herauszunehmen.</p>
+    const einzelKarte = ev.leistungen.dj ? `<div class="card" style="margin-bottom:16px"><div class="head"><div><h2 style="margin:0">Angebotsart</h2>
+      <p class="small muted" style="margin:4px 0 0">Für ältere Anfragen ohne Pakete: ein DJ-Preis mit deinem eigenen Leistungstext.</p></div>
+      <div class="seg"><button class="${ev.einzelpreis ? "" : "on"}" data-art="pakete">3 Pakete</button><button class="${ev.einzelpreis ? "on" : ""}" data-art="einzel">Einzelpreis</button></div></div>
+      ${ev.einzelpreis ? (einzelPos(ev), `<div class="f2" style="margin-top:12px"><div><label>Bezeichnung</label><input id="ezText" value="${esc(ev.einzel.text || "")}"></div>
+      <div><label>Preis (€)</label><input id="ezPreis" type="number" step="0.01" placeholder="z. B. 1100" value="${ev.einzel.preis ?? ""}"></div></div>
+      <label>Enthaltene Leistungen (eine pro Zeile)</label><textarea id="ezLeist" rows="5">${esc(ev.einzel.leistungen || "")}</textarea>
+      <p class="small muted">Dein Text wird gemerkt und beim nächsten Einzelpreis-Angebot vorgeschlagen. Eine Fotobox kannst du unten zusätzlich anklicken.</p>`) : ""}</div>` : "";
+    el.innerHTML = einzelKarte + `${mitPaketen(ev) || ev.typ === "Fotobox-Vermietung" ? `<div class="info" style="margin-bottom:16px">📄 Das Angebot zeigt dem Kunden automatisch <strong>${mitPaketen(ev) ? "alle 3 DJ-Pakete und beide Fotobox-Varianten" : "beide Fotobox-Varianten"}</strong> mit Gesamtpreisen. Hat sich der Kunde entschieden, wähl unten das Paket aus. Die Positionen gelten dann für Vertrag und Rechnung.${mitPaketen(ev) ? `<div style="margin-top:8px;max-width:360px">${paketWahl(ev)}</div>` : ""}</div>` : ""}<div class="card" style="margin-bottom:16px"><h2>Leistungen anklicken</h2><p class="small muted" style="margin-top:-6px">Einfach antippen, um eine Leistung ins Angebot zu nehmen oder herauszunehmen.</p>
     <div class="pipeline">${DB.settings.katalog.map((k, i) => `<button class="${ev.positionen.some(p => p.kid === k.id || p.text === k.name) ? "on" : ""}" data-chip="${i}">${esc(k.name)} · ${k.preis == null ? "offen" : eur(k.preis)}</button>`).join("")}</div></div>
     <div class="card"><div class="head"><h2>Positionen</h2><div class="row">
     <button class="btn small" id="regen">↻ Aus Leistungen neu erzeugen</button><button class="btn small" id="addKat">+ Aus Preisliste</button><button class="btn small" id="addPos">+ Freie Position</button></div></div>
@@ -744,13 +772,19 @@ function tabAngebot(ev, el) {
     <div><label>Angebotsnummer</label><input value="${esc(ev.angebot.nr || "wird beim Erstellen vergeben")}" disabled></div><div><label>Angebotsdatum</label><input value="${fmtDate(ev.angebot.datum)}" disabled></div></div>
     <div class="row" style="margin-top:16px"><button class="btn primary" id="pdf">📄 Angebot als PDF</button><button class="btn" id="mail">✉ Per E-Mail senden</button><button class="btn" id="kopie">Text kopieren</button></div>
     <p class="small muted">„Angebot als PDF“ öffnet die Druckansicht. Dort „Als PDF sichern“ wählen und die Datei an die E-Mail hängen.</p></div>`;
-    $$("input[data-i]", el).forEach(inp => inp.onchange = () => { const p = ev.positionen[inp.dataset.i]; p[inp.dataset.k] = inp.dataset.k === "text" ? inp.value : (inp.value === "" ? null : Number(inp.value)); save(); render(); });
+    $$("input[data-i]", el).forEach(inp => inp.onchange = () => { const p = ev.positionen[inp.dataset.i]; p[inp.dataset.k] = inp.dataset.k === "text" ? inp.value : (inp.value === "" ? null : Number(inp.value)); if (p.kid === "dj-einzel" && ev.einzel && inp.dataset.k !== "menge") ev.einzel[inp.dataset.k] = p[inp.dataset.k]; save(); render(); });
     $$("[data-del]", el).forEach(b => b.onclick = () => { ev.positionen.splice(b.dataset.del, 1); save(); render(); });
     $$("[data-chip]", el).forEach(b => b.onclick = () => { chipToggle(ev, DB.settings.katalog[b.dataset.chip]); render(); });
     $("#regen").onclick = () => { ev.positionen = vorschlagPositionen(ev); save(); render(); };
     $("#addPos").onclick = () => { ev.positionen.push({ text: "", menge: 1, preis: null }); save(); render(); };
     $("#addKat").onclick = () => pickKatalog(item => { ev.positionen.push({ kid: item.id, text: item.name, menge: 1, preis: item.preis }); save(); render(); });
     $$('[data-p="paket"]', el).forEach(sel => { sel.value = ev.paket || ""; sel.onchange = () => { ev.paket = sel.value; syncLeistungen(ev); render(); }; });
+    $$("[data-art]", el).forEach(b => b.onclick = () => { einzelUmschalten(ev, b.dataset.art === "einzel"); render(); });
+    if ($("#ezText")) {
+      $("#ezText").onchange = e => { ev.einzel.text = e.target.value; einzelAktualisieren(ev); render(); };
+      $("#ezLeist").onchange = e => { ev.einzel.leistungen = e.target.value; einzelAktualisieren(ev); render(); };
+      $("#ezPreis").onchange = e => { ev.einzel.preis = e.target.value === "" ? null : Number(e.target.value); einzelAktualisieren(ev); render(); };
+    }
     $("#anz").onchange = e => { ev.anzahlung = e.target.value === "" ? null : Number(e.target.value); save(); };
     $("#pdf").onclick = () => { ensureAngebotNr(ev); printDoc(angebotHTML(ev), `Angebot ${ev.angebot.nr}`); render(); };
     $("#mail").onclick = () => { ensureAngebotNr(ev); mailto(ev, DB.vorlagen.emailAngebot); if (ev.status === "Anfrage") setStatus(ev, "Angebot"); render(); };
@@ -789,7 +823,7 @@ th{font-size:9pt;color:#666}.r{text-align:right}.tot td{font-weight:700;border-b
 .sig{display:flex;gap:20mm;margin-top:6mm;page-break-inside:avoid}.sig>div{flex:1}.sig .ln{border-top:1px solid #333;padding-top:4px;font-size:9pt;margin-top:16mm}.vlogo{float:right;max-height:52px;margin:0 0 6mm 8mm}ul{margin:4px 0;padding-left:18px}p{margin:6px 0}
 .pv th{background:#f6efe4;color:#1d2330;font-size:11pt;text-align:left;vertical-align:top;border:1px solid #e6dccb}.pv td{border:1px solid #e6dccb;font-size:9.5pt}.pv .pp{font-size:10pt;color:#9a7646;font-weight:600;margin-top:2px}.pv ul{padding-left:16px;margin:2px 0}
 @media print{.page{padding:0}@page{margin:16mm 18mm}}`;
-const mitPaketen = ev => !!ev.leistungen?.dj && PAKETE().length > 0 && (ev.typ === "Hochzeit" || !!ev.paket);
+const mitPaketen = ev => !ev.einzelpreis && !!ev.leistungen?.dj && PAKETE().length > 0 && (ev.typ === "Hochzeit" || !!ev.paket);
 const FB_KIDS = ["fb-digital", "fb-druck", "fb-requisiten", "fb-layout"];
 const katPreis = id => DB.settings.katalog.find(k => k.id === id)?.preis;
 const pv = (x, frei) => frei ? "<strong>gratis</strong>" : x == null ? "nach Absprache" : eur(x);
