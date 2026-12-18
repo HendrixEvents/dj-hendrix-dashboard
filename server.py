@@ -17,7 +17,7 @@ import webbrowser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from integrations import ApiError, Hotmail, MeinBuero, Secrets
+from integrations import ApiError, AppleMail, Hotmail, MailHub, MeinBuero, Secrets
 from ollama_setup import OllamaSetup
 from worker import Worker
 
@@ -37,6 +37,7 @@ SECRETS = Secrets(DATA)
 MB = MeinBuero(SECRETS)
 MS = Hotmail(SECRETS)
 AI = OllamaSetup(OLLAMA)
+MAIL = MailHub(SECRETS, MS, AppleMail(), lambda: load_db().get("settings", {}))
 
 
 def load_db():
@@ -135,7 +136,7 @@ def build_ics(db):
     return "\r\n".join(lines) + "\r\n"
 
 
-WORKER = Worker(lambda: (LOCK.acquire(), load_db(), LOCK.release())[1], db_update, SECRETS, MS, OLLAMA)
+WORKER = Worker(lambda: (LOCK.acquire(), load_db(), LOCK.release())[1], db_update, SECRETS, MAIL, OLLAMA)
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -210,7 +211,7 @@ class Handler(SimpleHTTPRequestHandler):
             with LOCK:
                 return self._send(200, {"rev": int(load_db().get("rev") or 0)})
         if path == "/api/worker/status":
-            return self._send(200, {**WORKER.status, "connected": bool(SECRETS.load().get("ms_refresh"))})
+            return self._send(200, {**WORKER.status, "connected": MAIL.connected()})
         if path == "/api/mb/status":
             s = SECRETS.load()
             out = {"configured": MB.configured(), "hasKey": bool(s.get("mb_key")), "hasOwnership": bool(s.get("mb_ownership"))}
@@ -230,10 +231,14 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send(502, {"error": str(e)})
         if path == "/api/ms/status":
             return self._send(200, MS.status())
-        if path == "/api/ms/messages":
+        if path == "/api/mail/status":
+            st = MS.status()
+            return self._send(200, {"source": MAIL.source(), "connected": MAIL.connected(),
+                                    "account": st.get("account") if MAIL.source() == "microsoft" else "Apple Mail"})
+        if path in ("/api/ms/messages", "/api/mail/messages"):
             q = urllib.parse.parse_qs(self.path.partition("?")[2])
             since = (q.get("since") or [(dt.date.today() - dt.timedelta(days=90)).isoformat()])[0]
-            return self._api(lambda: {"messages": MS.messages(since)})
+            return self._api(lambda: {"messages": MAIL.messages(since)})
         if path == "/api/ollama/models":
             try:
                 with urllib.request.urlopen(f"{OLLAMA}/api/tags", timeout=5) as r:
@@ -276,6 +281,8 @@ class Handler(SimpleHTTPRequestHandler):
             b = self._body()
             SECRETS.update(ms_client_id=(b.get("clientId") or "").strip() or None)
             return self._send(200, MS.status())
+        if self.path == "/api/mail/test":
+            return self._api(MAIL.test)
         if self.path == "/api/ms/login":
             return self._api(MS.start_login)
         if self.path == "/api/ms/logout":

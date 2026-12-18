@@ -109,14 +109,14 @@ class Worker:
             "positionen": [{"kid": k, "text": kat[k]["name"], "menge": 1, "preis": kat[k].get("preis")} for k in kids if k in kat],
             "anzahlung": None, "angebot": {"nr": "", "datum": ""}, "vertrag": {"datum": "", "unterschrieben": False, "manuell": False, "text": ""},
             "zahlung": {"anzahlung": False, "rest": False, "rechnungNr": "", "meinbuero": False},
-            "verlauf": [{"datum": today, "text": "Automatisch aus Hotmail übernommen"}],
+            "verlauf": [{"datum": today, "text": "Automatisch aus dem Postfach übernommen"}],
             "anfrageText": text, "neu": True,
             "antwort": {"status": "fertig", "text": antwort, "datum": today} if antwort else {"status": "fehler"},
         }
 
     def check_mail(self, force=False):
-        if not self.secrets.load().get("ms_refresh"):
-            return "Hotmail nicht verbunden"
+        if not self.ms.connected():
+            return "Postfach nicht verbunden"
         db = self.db_load()
         state = db.get("mail") or {}
         tage = float(db.get("settings", {}).get("mailIntervallTage") or 3)

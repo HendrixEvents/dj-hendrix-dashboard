@@ -52,7 +52,9 @@ Beide Anleitungen stehen auch in der App unter **Einstellungen**.
 
 **WISO MeinBüro:** In MeinBüro unter Marktplatz → Eigene Erweiterungen eine Erweiterung „DJ Dashboard“ anlegen, als Callback-URL `http://127.0.0.1:8787/meinbuero/callback` eintragen, API-Key erzeugen, bei API-Zugriffe Kunden und Rechnungen anhaken, als Entwurf speichern. Key und Secret im Dashboard eintragen und in MeinBüro auf „Erweiterung testen“ klicken (das Dashboard muss laufen), dann wird die Ownership-ID automatisch übernommen.
 
-**Hotmail:** Auf entra.microsoft.com mit dem Hotmail-Konto anmelden, unter App-Registrierungen eine neue App „DJ Dashboard“ anlegen (Kontotyp: Organisationsverzeichnis und persönliche Microsoft-Konten, keine Umleitungs-URI), unter Authentifizierung „Öffentliche Clientflows zulassen“ auf Ja, die Anwendungs-ID ins Dashboard kopieren und „Mit Hotmail verbinden“ klicken. Das Dashboard liest Mails nur, es sendet und löscht nichts.
+**Postfach (empfohlen über Apple Mail):** Dein DJ-Postfach in den **Systemeinstellungen → Internetaccounts → Account hinzufügen → Microsoft Exchange** anmelden (falls es noch nicht in Apple Mail ist). Im Dashboard unter Einstellungen → Postfach „Apple Mail“ wählen und „Verbindung testen“ klicken. Die Nachfrage des Mac, ob das Dashboard „Mail“ steuern darf, mit OK bestätigen. Das Dashboard liest dann den Posteingang von Apple Mail, ganz ohne Registrierung bei Microsoft. Hat der Mac die Nachfrage nicht gezeigt oder du hast abgelehnt: Systemeinstellungen → Datenschutz & Sicherheit → Automation → bei „python3“ bzw. „Terminal“ den Schalter „Mail“ einschalten.
+
+**Alternative Microsoft direkt:** nur möglich, wenn dein Konto Zugang zu entra.microsoft.com hat (bei reinen Hotmail-Konten meist nicht). Anleitung in der App.
 
 Zugangsdaten liegen nur in `secrets.json` im Datenordner auf deinem Mac.
 

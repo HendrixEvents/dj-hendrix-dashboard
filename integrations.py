@@ -282,3 +282,113 @@ class Hotmail:
                             "text": text[:8000], "isRead": m.get("isRead", False)})
             url = r.get("@odata.nextLink")
         return out
+
+
+# ---------------------------------------------------------------- Apple Mail (ohne Registrierung)
+APPLESCRIPT = r'''
+on run argv
+	set dayCount to (item 1 of argv) as integer
+	set maxCount to (item 2 of argv) as integer
+	set cutoff to (current date) - (dayCount * days)
+	set RS to character id 30
+	set US to character id 31
+	set out to ""
+	set n to 0
+	tell application "Mail"
+		set msgs to (messages of inbox whose date received > cutoff)
+		repeat with m in msgs
+			if n ≥ maxCount then exit repeat
+			try
+				set c to content of m
+				if (length of c) > 6000 then set c to text 1 thru 6000 of c
+				set secs to ((date received of m) - cutoff) as integer
+				set out to out & (message id of m) & US & (subject of m) & US & (sender of m) & US & secs & US & c & RS
+				set n to n + 1
+			end try
+		end repeat
+	end tell
+	return out
+end run
+'''
+
+
+def parse_sender(s):
+    m = re.match(r'\s*"?([^"<]*?)"?\s*<([^>]+)>', s or "")
+    if m:
+        return m.group(1).strip(), m.group(2).strip()
+    return "", (s or "").strip()
+
+
+def parse_apple_output(out, cutoff_ts):
+    msgs = []
+    for rec in out.split("\x1e"):
+        parts = rec.split("\x1f")
+        if len(parts) < 5:
+            continue
+        mid, subject, sender, secs, text = parts[0], parts[1], parts[2], parts[3], "\x1f".join(parts[4:])
+        name, addr = parse_sender(sender)
+        try:
+            ts = cutoff_ts + int(float(secs.replace(",", ".")))
+        except ValueError:
+            ts = time.time()
+        received = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
+        text = re.sub(r"\n{3,}", "\n\n", text.replace("\r", "\n")).strip()
+        msgs.append({"id": "apple:" + mid.strip(), "subject": subject.strip() or "(ohne Betreff)", "from": addr,
+                     "fromName": name, "received": received, "preview": text[:200], "text": text[:8000], "isRead": True})
+    msgs.sort(key=lambda m: m["received"], reverse=True)
+    return msgs
+
+
+class AppleMail:
+    """Liest den Posteingang von Apple Mail auf diesem Mac (alle dort eingerichteten Konten)."""
+
+    def messages(self, since, max_count=500):
+        import datetime as _dt
+        import subprocess
+        import sys
+        if sys.platform != "darwin":
+            raise ApiError("Apple Mail gibt es nur auf dem Mac.")
+        days = max(1, (_dt.date.today() - _dt.date.fromisoformat(since)).days + 1)
+        cutoff_ts = time.time() - days * 86400
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".applescript", delete=False, encoding="utf-8") as f:
+            f.write(APPLESCRIPT)
+        try:
+            r = subprocess.run(["osascript", f.name, str(days), str(max_count)],
+                               capture_output=True, text=True, timeout=600)
+        finally:
+            os.unlink(f.name)
+        if r.returncode != 0:
+            err = r.stderr.strip()
+            if "-1743" in err or "not authorized" in err.lower() or "nicht berechtigt" in err.lower():
+                raise ApiError("Das Dashboard darf Apple Mail noch nicht lesen. Systemeinstellungen → Datenschutz & Sicherheit → "
+                               "Automation: beim Eintrag „python3“ bzw. „Terminal“ den Schalter „Mail“ einschalten.")
+            raise ApiError(f"Apple Mail konnte nicht gelesen werden: {err[:300]}")
+        return parse_apple_output(r.stdout, cutoff_ts)
+
+
+class MailHub:
+    """Wählt die Mail-Quelle: Apple Mail (Standard) oder Microsoft direkt."""
+
+    def __init__(self, secrets, hotmail, apple, get_settings):
+        self.secrets, self.ms, self.apple, self.get_settings = secrets, hotmail, apple, get_settings
+
+    def source(self):
+        return self.get_settings().get("mailQuelle") or "apple"
+
+    def connected(self):
+        if self.source() == "microsoft":
+            return bool(self.secrets.load().get("ms_refresh"))
+        return bool(self.secrets.load().get("apple_ok"))
+
+    def messages(self, since, max_count=500):
+        if self.source() == "microsoft":
+            return self.ms.messages(since, max_count)
+        msgs = self.apple.messages(since, max_count)
+        self.secrets.update(apple_ok=True)
+        return msgs
+
+    def test(self):
+        import datetime as _dt
+        msgs = self.messages((_dt.date.today() - _dt.timedelta(days=7)).isoformat(), 200)
+        return {"ok": True, "count": len(msgs)}

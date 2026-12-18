@@ -684,16 +684,22 @@ async function einstellungen() {
   <div class="f2"><div><label>API-Key</label><input id="mbKey" type="password" autocomplete="off" placeholder="nur lokal gespeichert"></div><div><label>API-Secret</label><input id="mbSecret" type="password" autocomplete="off" placeholder="nur lokal gespeichert"></div></div>
   <label>Ownership-ID (kommt automatisch über „Erweiterung testen“)</label><input id="mbOwn" autocomplete="off">
   <div class="row" style="margin-top:10px"><button class="btn small primary" id="mbSave">Speichern</button><button class="btn small" id="mbTest">Verbindung testen</button></div></div>
-  <div class="card" id="msCard"><h2>Hotmail-Postfach</h2><div id="msState" class="small muted">Prüfe …</div>
-  <details><summary class="small">So richtest du es einmalig ein (ca. 15 Minuten)</summary><ol class="small">
-  <li><a href="https://entra.microsoft.com" target="_blank">entra.microsoft.com</a> öffnen und mit deinem Hotmail-Konto anmelden.</li>
-  <li><strong>App-Registrierungen → + Neue Registrierung</strong>. Name: „DJ Dashboard“. Kontotyp: <strong>„Konten in einem beliebigen Organisationsverzeichnis und persönliche Microsoft-Konten“</strong>. Umleitungs-URI leer lassen. Registrieren.</li>
-  <li>Unter <strong>Authentifizierung</strong> ganz unten <strong>„Öffentliche Clientflows zulassen“ auf Ja</strong> stellen und speichern.</li>
-  <li>Auf der Übersicht die <strong>Anwendungs-ID (Client-ID)</strong> kopieren und unten eintragen.</li>
-  <li>„Mit Hotmail verbinden“ klicken, den angezeigten Code auf der Microsoft-Seite eingeben und den Zugriff auf deine Mails erlauben.</li></ol></details>
+  <div class="card" id="msCard"><h2>Postfach</h2><div id="mailState" class="small muted">Prüfe …</div>
+  <label>Mails abrufen über</label><select data-p="mailQuelle" id="mailQuelle"><option value="apple">Apple Mail auf diesem Mac (empfohlen)</option><option value="microsoft">Microsoft direkt (nur mit eigener App-Registrierung)</option></select>
+  <div id="appleBox"><ol class="small">
+  <li>Öffne <strong>Systemeinstellungen → Internetaccounts → Account hinzufügen → Microsoft Exchange</strong> und melde dich mit deiner DJ-Adresse an. „Mail“ eingeschaltet lassen. (Ist das Konto schon in Apple Mail, überspringen.)</li>
+  <li>Klick unten auf <strong>„Verbindung testen“</strong>. Der Mac fragt einmal, ob das Dashboard „Mail“ steuern darf: <strong>OK</strong> klicken.</li></ol>
+  <p class="small muted">Das Dashboard liest nur den Posteingang von Apple Mail. Es sendet und löscht nichts. Weiterleitungen an deine private Adresse werden auch erkannt, wenn das Konto in Apple Mail ist.</p>
+  <button class="btn small primary" id="appleTest">Verbindung testen</button></div>
   <label>Postfach automatisch prüfen alle … Tage</label><select data-p="mailIntervallTage">${[1, 2, 3, 7].map(n => `<option value="${n}">${n === 7 ? "7 (einmal pro Woche)" : n}</option>`).join("")}</select>
+  <div id="msBox"><details><summary class="small">Anleitung Microsoft-Registrierung</summary><ol class="small">
+  <li><a href="https://entra.microsoft.com" target="_blank">entra.microsoft.com</a> öffnen (funktioniert nur mit einem Konto, das Zugriff auf ein Microsoft-Verzeichnis hat).</li>
+  <li><strong>App-Registrierungen → + Neue Registrierung</strong>, Kontotyp „Organisationsverzeichnis und persönliche Microsoft-Konten“, Umleitungs-URI leer.</li>
+  <li>Unter <strong>Authentifizierung</strong> „Öffentliche Clientflows zulassen“ auf Ja.</li>
+  <li>Anwendungs-ID unten eintragen und „Mit Hotmail verbinden“.</li></ol></details>
+  <div id="msState" class="small muted"></div>
   <label>Anwendungs-ID (Client-ID)</label><input id="msClient" autocomplete="off" placeholder="z. B. 1a2b3c4d-…">
-  <div class="row" style="margin-top:10px"><button class="btn small" id="msSave">Speichern</button><button class="btn small primary" id="msLogin">Mit Hotmail verbinden</button><button class="btn small danger" id="msLogout">Trennen</button></div><div id="msCode"></div></div>
+  <div class="row" style="margin-top:10px"><button class="btn small" id="msSave">Speichern</button><button class="btn small primary" id="msLogin">Mit Hotmail verbinden</button><button class="btn small danger" id="msLogout">Trennen</button></div><div id="msCode"></div></div></div>
   <div class="card"><h2>Lokale KI (Ollama)</h2><p class="small muted">Wird für „E-Mail-Anfrage einfügen“ und KI-Nachrichten genutzt. Läuft komplett auf deinem Mac.</p>
   <label>Modell</label><select data-p="ollamaModel" id="model"><option value="">wird geladen …</option></select><div id="ollamaInfo" class="small muted"></div>
   <h3>Datensicherung</h3><p class="small muted">Alle Daten liegen auf deinem Mac unter <code>~/Library/Application Support/DJ-Hendrix-Dashboard</code>, mit täglicher automatischer Sicherung. Updates der App löschen sie nicht.</p>
@@ -735,6 +741,18 @@ async function setupIntegrations() {
     $("#msCode").innerHTML = L.status === "waiting" ? `<div class="info">Öffne <a href="${esc(L.url)}" target="_blank">${esc(L.url)}</a> und gib diesen Code ein: <strong style="font-size:18px;letter-spacing:2px">${esc(L.code)}</strong> <button class="btn small" id="msCopy">Code kopieren</button></div>` : L.status === "error" ? `<div class="note">${esc(L.message)}</div>` : "";
     $("#msCopy") && ($("#msCopy").onclick = () => copy(L.code));
     return st;
+  };
+  const showSrc = () => { const ap = $("#mailQuelle").value !== "microsoft"; $("#appleBox").classList.toggle("hidden", !ap); $("#msBox").classList.toggle("hidden", ap); };
+  $("#mailQuelle").addEventListener("change", () => { showSrc(); mailState(); });
+  showSrc();
+  const mailState = async () => { const m = await fetch("/api/mail/status").then(r => r.json()); if ($("#mailState")) $("#mailState").innerHTML = m.connected ? `✅ Verbunden (${esc(m.account || m.source)}). Mails findest du unter <a href="#/postfach">Postfach</a>.` : "Noch nicht verbunden."; };
+  mailState();
+  $("#appleTest").onclick = async () => {
+    await save(true);
+    $("#appleTest").textContent = "Teste … (ggf. Nachfrage des Mac bestätigen)"; $("#appleTest").disabled = true;
+    const r = await fetch("/api/mail/test", { method: "POST" }).then(r => r.json());
+    $("#appleTest").textContent = "Verbindung testen"; $("#appleTest").disabled = false;
+    if (r.error) $("#mailState").innerHTML = `<span style="color:var(--bad)">❌ ${esc(r.error)}</span>`; else { toast(`Verbunden, ${r.count} Mails der letzten 7 Tage gefunden`); mailState(); }
   };
   let st = await msState();
   $("#msSave").onclick = async () => { await post("/api/ms/config", { clientId: $("#msClient").value }); $("#msClient").value = ""; toast("Gespeichert"); msState(); };
@@ -837,11 +855,11 @@ function aiImport() {
 let MAILS = null;
 async function postfach() {
   DB.mail ||= { imported: {}, ignored: {}, klass: {} };
-  const st = await fetch("/api/ms/status").then(r => r.json());
+  const st = await fetch("/api/mail/status").then(r => r.json());
   const since = window._since || addDays(todayISO(), -90);
-  app.innerHTML = `<div class="head"><div><h1>Postfach</h1><p class="sub">Anfragen aus ${esc(st.account || "deinem Hotmail-Postfach")} direkt übernehmen.</p></div>
+  app.innerHTML = `<div class="head"><div><h1>Postfach</h1><p class="sub">Anfragen aus ${esc(st.account || "deinem Postfach")} direkt übernehmen.</p></div>
   ${st.connected ? `<div class="row"><label class="small muted" style="margin:0">Mails seit</label><input type="date" id="since" value="${since}" style="width:160px"><button class="btn" id="load">↻ Abrufen</button><button class="btn primary" id="auto">✨ Alle mit KI prüfen</button></div>` : ""}</div>
-  ${st.connected ? `<div class="card" style="padding:6px 10px" id="mlist"><div class="empty">Klick auf „Abrufen“.</div></div>` : `<div class="card"><h2>Noch nicht verbunden</h2><p>Verbinde dein Hotmail-Postfach einmalig unter <a href="#/einstellungen">Einstellungen → Hotmail</a>.</p></div>`}`;
+  ${st.connected ? `<div class="card" style="padding:6px 10px" id="mlist"><div class="empty">Klick auf „Abrufen“.</div></div>` : `<div class="card"><h2>Noch nicht verbunden</h2><p>Verbinde dein Postfach einmalig unter <a href="#/einstellungen">Einstellungen → Postfach</a>.</p></div>`}`;
   if (!st.connected) return;
   const ws = await fetch("/api/worker/status").then(r => r.json());
   $(".sub", app).insertAdjacentHTML("afterend", `<div class="info small">🔄 Automatischer Abruf alle ${DB.settings.mailIntervallTage || 3} Tage (änderbar unter Einstellungen)${ws.lastRun ? ` · zuletzt ${esc(ws.lastRun.replace("T", " "))}: ${esc(ws.lastResult)}` : ""} <a href="#" id="wRun">Jetzt prüfen</a></div>`);
@@ -868,7 +886,7 @@ async function postfach() {
   const load = async () => {
     window._since = $("#since").value;
     $("#mlist").innerHTML = `<div class="empty">Lade Mails …</div>`;
-    const r = await fetch("/api/ms/messages?since=" + window._since).then(r => r.json());
+    const r = await fetch("/api/mail/messages?since=" + window._since).then(r => r.json());
     if (r.error) { $("#mlist").innerHTML = `<div class="note">${esc(r.error)}</div>`; return; }
     MAILS = r.messages; list();
   };
