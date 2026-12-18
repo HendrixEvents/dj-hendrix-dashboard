@@ -128,6 +128,12 @@ function offenerBetrag(ev) {
 }
 
 /* ---------- Platzhalter ---------- */
+// Preis je Verlängerungsstunde: eigener Wert im Angebot, sonst Standard aus den Einstellungen
+function verlSatz(ev) {
+  if (ev?.verlaengerung != null && ev.verlaengerung !== "") return Number(ev.verlaengerung);
+  return parseFloat(String(DB.settings.verlaengerung).replace(",", "."));
+}
+const verlZeile = ev => ev?.leistungen?.dj && !isNaN(verlSatz(ev)) ? `<p>Jede weitere Stunde vor oder nach der Spielzeit: <strong>${eur(verlSatz(ev))}</strong>.</p>` : "";
 function vars(ev) {
   const f = DB.settings.firma, k = ev?.kunde || {};
   const fb = ev?.leistungen?.fotobox || "nein";
@@ -146,7 +152,7 @@ function vars(ev) {
     "absprachen.text": absprachen(ev).map(x => "- " + x).join("\n"), "_absprachen": absprachen(ev).length > 0,
     "summe": eur(summe(ev || {})), "anzahlung": eur(anzahlungBetrag(ev || {})), "anzahlung.faellig": fmtDate(anzahlungFaellig(ev || {})),
     "rest": eur(summe(ev || {}) - anzahlungBetrag(ev || {})), "rest.faellig": ev?.datum ? fmtDate(restFaellig(ev)) : "7 Tage vor der Veranstaltung",
-    "verlaengerung": DB.settings.verlaengerung, "verlaengerung.satz": (() => { const n = parseFloat(String(DB.settings.verlaengerung).replace(",", ".")); return isNaN(n) ? "gesondert vereinbart" : `mit ${eur(n)} je angefangener Stunde berechnet`; })(),
+    "verlaengerung": DB.settings.verlaengerung, "verlaengerung.satz": (() => { const n = verlSatz(ev); return isNaN(n) ? "gesondert vereinbart" : `mit ${eur(n)} je angefangener Stunde berechnet`; })(),
     "firma.inhaber.klammer": f.inhaber ? ` (Inh. ${f.inhaber})` : "", "event.ansprechpartner": ev?.hochzeit?.ansprechpartner || "wird im Vorgespräch festgelegt", "angebot.nr": ev?.angebot?.nr || "(noch ohne Nummer)", "angebot.gueltig": fmtDate(addDays(ev?.angebot?.datum, DB.settings.angebotGueltigTage)),
     "ust.hinweis": DB.settings.kleinunternehmer ? "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet." : "",
     "fotobox.text": fbText, "heute": fmtDate(todayISO()), "_fotobox": fb !== "nein", "_hochzeit": ev?.typ === "Hochzeit"
@@ -768,7 +774,8 @@ function tabAngebot(ev, el) {
     <tr><td colspan="3" class="right"><strong>Gesamt</strong></td><td class="right"><strong>${eur(summe(ev))}</strong></td><td></td></tr></table>
     ${ev.positionen.some(p => p.preis == null || p.preis === "") ? `<div class="note">Einige Positionen haben noch keinen Preis. Trag ihn hier ein oder hinterlege ihn dauerhaft unter Einstellungen → Preisliste.</div>` : ""}
     ${DB.settings.kleinunternehmer ? `<p class="small muted">Hinweis auf dem Angebot: Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.</p>` : ""}
-    <div class="f3"><div><label>Anzahlung (leer = ${DB.settings.anzahlungProzent} %)</label><input type="number" id="anz" value="${ev.anzahlung ?? ""}" placeholder="${anzahlungBetrag(ev)}"></div>
+    <div class="f3" style="grid-template-columns:repeat(4,1fr)"><div><label>Anzahlung (leer = ${DB.settings.anzahlungProzent} %)</label><input type="number" id="anz" value="${ev.anzahlung ?? ""}" placeholder="${anzahlungBetrag(ev)}"></div>
+    ${ev.leistungen.dj ? `<div><label>Jede weitere Stunde (€)</label><input type="number" step="0.01" id="verl" value="${ev.verlaengerung ?? ""}" placeholder="Standard: ${esc(String(DB.settings.verlaengerung))}"><div class="small muted" style="margin-top:2px">Vor oder nach der Spielzeit. Leer lassen = Standard.</div></div>` : ""}
     <div><label>Angebotsnummer</label><input value="${esc(ev.angebot.nr || "wird beim Erstellen vergeben")}" disabled></div><div><label>Angebotsdatum</label><input value="${fmtDate(ev.angebot.datum)}" disabled></div></div>
     <div class="row" style="margin-top:16px"><button class="btn primary" id="pdf">📄 Angebot als PDF</button><button class="btn" id="mail">✉ Per E-Mail senden</button><button class="btn" id="kopie">Text kopieren</button></div>
     <p class="small muted">„Angebot als PDF“ öffnet die Druckansicht. Dort „Als PDF sichern“ wählen und die Datei an die E-Mail hängen.</p></div>`;
@@ -785,6 +792,7 @@ function tabAngebot(ev, el) {
       $("#ezLeist").onchange = e => { ev.einzel.leistungen = e.target.value; einzelAktualisieren(ev); render(); };
       $("#ezPreis").onchange = e => { ev.einzel.preis = e.target.value === "" ? null : Number(e.target.value); einzelAktualisieren(ev); render(); };
     }
+    if ($("#verl")) $("#verl").onchange = e => { ev.verlaengerung = e.target.value === "" ? null : Number(e.target.value); save(); };
     $("#anz").onchange = e => { ev.anzahlung = e.target.value === "" ? null : Number(e.target.value); save(); };
     $("#pdf").onclick = () => { ensureAngebotNr(ev); printDoc(angebotHTML(ev), `Angebot ${ev.angebot.nr}`); render(); };
     $("#mail").onclick = () => { ensureAngebotNr(ev); mailto(ev, DB.vorlagen.emailAngebot); if (ev.status === "Anfrage") setStatus(ev, "Angebot"); render(); };
@@ -860,6 +868,7 @@ function angebotHTML(ev) {
   <p class="meta"><strong>${esc(ev.typ)}</strong>${ev.datum ? " am " + fmtDate(ev.datum) : ""}${ev.beginn ? `, ${esc(ev.beginn)}–${esc(ev.ende || "open end")} Uhr` : ""}${ev.location ? `, ${esc(ev.location)}` : ""}${ev.personen ? `, ca. ${esc(ev.personen)} Gäste` : ""}</p>
   ${paketVergleichHTML(ev)}
   ${DB.settings.kleinunternehmer ? "<p>Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.</p>" : ""}
+  ${verlZeile(ev)}
   <p>Bei Buchung wird eine Anzahlung von ${DB.settings.anzahlungProzent} % fällig, der Restbetrag bis ${DB.settings.restFaelligTageVorher} Tage vor der Veranstaltung. Sag mir einfach, welches Paket du möchtest, dann schicke ich dir den Vertrag.</p>
   <p>Ich freue mich auf deine Rückmeldung!<br>Liebe Grüße<br>${esc(f.name)}</p>
   <div class="foot">${esc(f.name)}${f.inhaber ? " · Inh. " + esc(f.inhaber) : ""} · ${esc(f.strasse)}, ${esc(f.plz)} ${esc(f.ort)} · ${esc(f.email)} · ${esc(f.web)}${f.steuernr ? " · St.-Nr. " + esc(f.steuernr) : ""}</div></div>`;
@@ -882,6 +891,7 @@ function angebotHTML(ev) {
   <tr class="tot"><td></td><td>Gesamtbetrag</td><td></td><td></td><td class="r">${eur(summe(ev))}</td></tr></table>
   ${DB.settings.kleinunternehmer ? "<p>Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.</p>" : ""}
   ${istKombi(ev) ? "<p>🎁 <strong>Kombi-Vorteil:</strong> Weil du DJ und Fotobox zusammen buchst, sind Requisiten, Hintergründe und das individuelle Drucklayout gratis.</p>" : ev.paket && ev.leistungen.fotobox === "nein" ? "<p class=\"meta\">Tipp: Mit der Fotobox dazu bekommst du Requisiten, Hintergründe und ein individuelles Drucklayout gratis.</p>" : ""}
+  ${verlZeile(ev)}
   <p>Bei Buchung wird eine Anzahlung von ${eur(anzahlungBetrag(ev))} fällig, der Restbetrag bis ${DB.settings.restFaelligTageVorher} Tage vor der Veranstaltung. Die Buchung wird mit einem kurzen Vertrag festgehalten.</p>
   <p>Ich freue mich auf deine Rückmeldung!<br>Liebe Grüße<br>${esc(f.name)}</p>
   <div class="foot">${esc(f.name)}${f.inhaber ? " · Inh. " + esc(f.inhaber) : ""} · ${esc(f.strasse)}, ${esc(f.plz)} ${esc(f.ort)} · ${esc(f.email)} · ${esc(f.web)}${f.steuernr ? " · St.-Nr. " + esc(f.steuernr) : ""}${f.iban ? " · IBAN " + esc(f.iban) : ""}</div></div>`;
