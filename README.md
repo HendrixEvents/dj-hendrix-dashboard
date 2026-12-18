@@ -75,6 +75,12 @@ Zugangsdaten liegen nur in `secrets.json` im Datenordner auf deinem Mac.
 
 Die App richtet die KI selbst ein: Beim Start wird die Ollama-App gestartet und, falls noch kein Modell da ist, einmalig `llama3.1:8b` (ca. 5 GB) heruntergeladen. Den Fortschritt siehst du auf der Übersicht, ein Terminal brauchst du nicht. Ist Ollama gar nicht installiert, zeigt die App einen Link zu ollama.com. Das Modell wählst du unter Einstellungen.
 
+## Pakete und Erstgespräch
+
+Unter Einstellungen → Preisliste stehen drei DJ-Pakete (Basis ab 1.200 €, Ambiente ab 1.500 €, Premium ab 1.900 €) mit ihren Inhalten. Die Inhalte erscheinen im Angebot und im Vertrag. Wer ein Paket und die Fotobox bucht, bekommt Requisiten, Hintergründe und Drucklayout automatisch gratis (Kombi-Vorteil). Verlängerung: 100 € je Stunde vor oder nach der Spielzeit.
+
+**📞 Erstgespräch** (Übersicht) legt eine neue Anfrage an und öffnet den Leitfaden mit allen Fragen zum Abhaken. Jede Antwort wird sofort gespeichert und fließt in Angebot, Vertrag („Absprachen aus dem Vorgespräch“) und den druckbaren Ablaufplan. Den Leitfaden gibt es bei jeder Anfrage im Reiter „Vorgespräch“.
+
 ## Anfragen vom Website-Formular
 
 Mails vom Kontaktformular auf hendrix-dj.de kommen von **anfrage@hendrix-dj.de**. Diese erkennt das Dashboard immer als Anfrage, ohne KI: Name, E-Mail, Telefon, Anlass, Datum, Ort, Gäste, Leistungen, Fotobox und Musikwünsche werden direkt aus der Mail gelesen. Der Kunde wird aus dem Formular bzw. „Antwort an“ übernommen. Gibt es zum Datum schon ein Event mit dem gleichen Namen (z. B. aus dem Termin-Import), wird die Mail nur zugeordnet und nicht doppelt angelegt.

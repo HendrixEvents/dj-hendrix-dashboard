@@ -22,6 +22,16 @@ async function load() {
   data.vorlagen = { ...structuredClone(d.vorlagen), ...(data.vorlagen || {}) };
   data.events ||= []; data.counters ||= {};
   for (const e of data.events) if (e.vertrag && e.vertrag.manuell === undefined) { e.vertrag.manuell = false; e.vertrag.text = ""; }
+  if ((data.katalogVersion || 1) < (d.katalogVersion || 1)) { // DJ-Pakete und Fotobox-Kombi-Vorteil ergänzen
+    const fehlt = d.settings.katalog.filter(k => k.id.startsWith("paket-") && !data.settings.katalog.some(x => x.id === k.id));
+    data.settings.katalog = [...structuredClone(fehlt), ...data.settings.katalog];
+    const fb = (data.vorlagen.whatsapp || []).find(w => w.name === "Fotobox-Anfrage");
+    const fbNeu = d.vorlagen.whatsapp.find(w => w.name === "Fotobox-Anfrage");
+    if (fb && fbNeu && !fb.text.includes("🎁")) fb.text = fbNeu.text;
+    const vl = data.settings.katalog.find(k => k.id === "verlaengerung"); if (vl && (vl.preis == null || vl.preis === 90)) { vl.preis = 100; vl.name = "Verlängerungsstunde (vor oder nach der Spielzeit)"; }
+    if (!data.settings.verlaengerung || ["nach Absprache", "90 € pro Stunde"].includes(data.settings.verlaengerung)) data.settings.verlaengerung = d.settings.verlaengerung;
+    data.katalogVersion = d.katalogVersion;
+  }
   if ((data.vertragVersion || 1) < d.vertragVersion) { // neuer Mustervertrag, alter bleibt als Sicherung
     if (data.vorlagen.vertrag && data.vorlagen.vertrag !== d.vorlagen.vertrag) data.vorlagen.vertragAlt = data.vorlagen.vertrag;
     data.vorlagen.vertrag = d.vorlagen.vertrag; data.vertragVersion = d.vertragVersion;
@@ -120,7 +130,8 @@ function vars(ev) {
     "event.typ": ev?.typ || "", "event.datum": fmtDate(ev?.datum), "event.beginn": ev?.beginn || "–", "event.ende": ev?.ende || "open end", "event.zeit": ev?.beginn ? (ev.ende ? `${ev.beginn} bis ${ev.ende} Uhr` : `ab ${ev.beginn} Uhr (open end)`) : "nach Absprache",
     "event.location": ev?.location || "–", "event.adresse": ev?.locationAdresse || "–", "event.personen": ev?.personen || "–",
     "event.besonderheiten": ev?.besonderheiten || "keine", "aufbau": aufbau,
-    "leistungen": (ev?.positionen || []).map(p => `- ${p.text}${Number(p.menge) > 1 ? ` (${p.menge}×)` : ""}`).join("\n") || "- DJ-Leistung inkl. Ton- und Lichttechnik",
+    "leistungen": (ev?.positionen || []).map(p => `- ${p.text}${Number(p.menge) > 1 ? ` (${p.menge}×)` : ""}${p.beschreibung?.length ? ": " + p.beschreibung.join(", ") : ""}`).join("\n") || "- DJ-Leistung inkl. Ton- und Lichttechnik",
+    "absprachen.text": absprachen(ev).map(x => "- " + x).join("\n"), "_absprachen": absprachen(ev).length > 0,
     "summe": eur(summe(ev || {})), "anzahlung": eur(anzahlungBetrag(ev || {})), "anzahlung.faellig": fmtDate(anzahlungFaellig(ev || {})),
     "rest": eur(summe(ev || {}) - anzahlungBetrag(ev || {})), "rest.faellig": ev?.datum ? fmtDate(restFaellig(ev)) : "7 Tage vor der Veranstaltung",
     "verlaengerung": DB.settings.verlaengerung, "verlaengerung.satz": (() => { const n = parseFloat(String(DB.settings.verlaengerung).replace(",", ".")); return isNaN(n) ? "gesondert vereinbart" : `mit ${eur(n)} je angefangener Stunde berechnet`; })(),
@@ -128,6 +139,13 @@ function vars(ev) {
     "ust.hinweis": DB.settings.kleinunternehmer ? "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet." : "",
     "fotobox.text": fbText, "heute": fmtDate(todayISO()), "_fotobox": fb !== "nein", "_hochzeit": ev?.typ === "Hochzeit"
   };
+}
+// Wichtige Antworten aus dem Vorgespräch, die in den Vertrag gehören
+function absprachen(ev) {
+  const v = ev?.vorgespraech || {};
+  return [["farben", "Farben der Ambientebeleuchtung"], ["sekt", "Sektempfang"], ["mikro", "Reden und Mikrofon"], ["laerm", "Lautstärke und Sperrzeit"],
+    ["nebel", "Nebel/Hazer"], ["verpflegung", "Verpflegung DJ"], ["fotos", "Fotos/Videos für Website und Social Media"]]
+    .filter(([k]) => String(v[k] || "").trim()).map(([k, l]) => `${l}: ${String(v[k]).trim().replace(/\n+/g, "; ")}`);
 }
 function fill(tpl, ev) {
   const v = vars(ev);
@@ -168,7 +186,7 @@ function dashboard() {
   app.innerHTML = `
   <div class="head"><div><h1>${hour < 11 ? "Guten Morgen" : hour < 18 ? "Hallo" : "Guten Abend"}, ${esc(DB.settings.firma.name)} 👋</h1>
   <p class="sub">${fmtLong(todayISO())}</p></div>
-  <div class="row"><button class="btn" id="aiBtn">✨ E-Mail-Anfrage einfügen</button><button class="btn primary" id="newBtn">+ Neue Anfrage</button></div></div>
+  <div class="row"><button class="btn" id="aiBtn">✨ E-Mail-Anfrage einfügen</button><button class="btn" id="callBtn">📞 Erstgespräch</button><button class="btn primary" id="newBtn">+ Neue Anfrage</button></div></div>
   <div class="grid g4">
     <div class="card kpi" data-h="#/events/Anfrage"><div class="l">Neue Anfragen</div><div class="n">${neu.length}</div></div>
     <div class="card kpi" data-h="#/angebote"><div class="l">Offene Angebote</div><div class="n">${offenAng.length}</div></div>
@@ -185,6 +203,7 @@ function dashboard() {
   $$("[data-id]", app).forEach(k => k.onclick = () => go("#/event/" + k.dataset.id));
   $("#newBtn").onclick = () => { const e = newEvent(); DB.events.push(e); save(); go("#/event/" + e.id); };
   $("#aiBtn").onclick = aiImport;
+  $("#callBtn") && ($("#callBtn").onclick = erstgespraech);
 }
 /* ---------- Updates von GitHub ---------- */
 async function updateCheck(force) {
@@ -251,7 +270,7 @@ function eventsPage(filter) {
     .filter(e => !q || JSON.stringify([e.kunde, e.location, e.typ, e.notizen]).toLowerCase().includes(q))
     .sort((a, b) => (a.datum || "9999").localeCompare(b.datum || "9999"));
   app.innerHTML = `<div class="head"><div><h1>Anfragen &amp; Events</h1><p class="sub">Alle Kunden und Veranstaltungen an einem Ort.</p></div>
-  <div class="row"><label class="btn">⤓ Termine importieren<input type="file" id="termImp" accept=".json" class="hidden"></label><button class="btn" id="aiBtn">✨ E-Mail-Anfrage einfügen</button><button class="btn primary" id="newBtn">+ Neue Anfrage</button></div></div>
+  <div class="row"><label class="btn">⤓ Termine importieren<input type="file" id="termImp" accept=".json" class="hidden"></label><button class="btn" id="aiBtn">✨ E-Mail-Anfrage einfügen</button><button class="btn" id="callBtn">📞 Erstgespräch</button><button class="btn primary" id="newBtn">+ Neue Anfrage</button></div></div>
   <div class="row" style="margin-bottom:14px"><div class="pipeline">${["alle", ...STATUS].map(s => `<button class="${s === filter ? "on" : ""}" data-s="${s}">${s === "alle" ? "Alle" : STATUS_LABEL[s]} (${s === "alle" ? DB.events.length : DB.events.filter(e => e.status === s).length})</button>`).join("")}</div>
   <input id="q" placeholder="Suchen: Name, Ort …" style="max-width:260px;margin-left:auto" value="${esc(window._q || "")}"></div>
   <div class="card" style="padding:6px 10px">${list.length ? `<table><tr><th>Datum</th><th>Kunde</th><th>Art</th><th>Ort</th><th>Betrag</th><th>Status</th></tr>
@@ -262,6 +281,7 @@ function eventsPage(filter) {
   $("#q").oninput = e => { window._q = e.target.value; clearTimeout(window._qt); window._qt = setTimeout(() => { eventsPage(filter); $("#q").focus(); $("#q").setSelectionRange(99, 99); }, 250); };
   $("#newBtn").onclick = () => { const e = newEvent(); DB.events.push(e); save(); go("#/event/" + e.id); };
   $("#aiBtn").onclick = aiImport;
+  $("#callBtn") && ($("#callBtn").onclick = erstgespraech);
 }
 
 /* ---------- Einzelnes Event ---------- */
@@ -287,7 +307,7 @@ function eventPage(id, tab = "details") {
   const ev = getEv(id);
   if (!ev) return go("#/events");
   if (ev.neu) { delete ev.neu; save(); }
-  const tabs = [["details", "Details"], ...(ev.typ === "Hochzeit" ? [["hochzeit", "Hochzeit"]] : []), ["angebot", "Angebot"], ["vertrag", "Vertrag"], ["nachrichten", "WhatsApp & E-Mail"], ["rechnung", "Zahlung & Rechnung"]];
+  const tabs = [["details", "Details"], ["vorgespraech", "Vorgespräch"], ...(ev.typ === "Hochzeit" ? [["hochzeit", "Hochzeit"]] : []), ["angebot", "Angebot"], ["vertrag", "Vertrag"], ["nachrichten", "WhatsApp & E-Mail"], ["rechnung", "Zahlung & Rechnung"]];
   app.innerHTML = `<div class="head"><div><a href="#/events" class="small">‹ Alle Anfragen</a><h1>${esc(ev.typ)}: ${esc(kundeName(ev))}</h1>
   <p class="sub">${ev.datum ? fmtLong(ev.datum) : "Datum noch offen"}${ev.location ? " · " + esc(ev.location) : ""}</p></div>
   <div class="row"><button class="btn danger small" id="delBtn">Löschen</button></div></div>
@@ -297,7 +317,7 @@ function eventPage(id, tab = "details") {
   <div id="tab"></div>`;
   $$(".pipeline button", app).forEach(b => b.onclick = () => { setStatus(ev, b.dataset.s); eventPage(id, tab); });
   $("#delBtn").onclick = () => { if (confirm("Diesen Eintrag wirklich löschen?")) { DB.events = DB.events.filter(e => e !== ev); save(); go("#/events"); } };
-  ({ details: tabDetails, hochzeit: tabHochzeit, angebot: tabAngebot, vertrag: tabVertrag, nachrichten: tabNachrichten, rechnung: tabRechnung }[tab] || tabDetails)(ev, $("#tab"));
+  ({ details: tabDetails, vorgespraech: tabVorgespraech, hochzeit: tabHochzeit, angebot: tabAngebot, vertrag: tabVertrag, nachrichten: tabNachrichten, rechnung: tabRechnung }[tab] || tabDetails)(ev, $("#tab"));
 }
 function naechsterSchritt(ev) {
   const L = (txt, tab, btn) => `<div class="card" style="margin:10px 0 0;border-color:var(--accent);background:var(--accent-soft);display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div class="small muted">Nächster Schritt</div><strong>${txt}</strong></div><a class="btn primary" href="#/event/${ev.id}/${tab}">${btn} ›</a></div>`;
@@ -316,7 +336,7 @@ function naechsterSchritt(ev) {
     if (ev.datum && daysUntil(ev.datum) >= 0 && daysUntil(ev.datum) <= 10) return L("Erinnerung an den Kunden schicken", "nachrichten", "Nachricht");
     if (ev.datum && daysUntil(ev.datum) < 0 && !ev.zahlung.meinbuero) return L("Rechnung in MeinBüro erstellen", "rechnung", "Rechnung");
     if (ev.datum && daysUntil(ev.datum) < 0) return L("Danke-Nachricht schicken und als erledigt markieren", "nachrichten", "Nachricht");
-    if (ev.typ === "Hochzeit") return L("Vorgespräch führen und Ablauf eintragen", "hochzeit", "Hochzeit");
+    if (!ev.vorgespraech?.datum && ev.typ !== "Fotobox-Vermietung") return L("Vorgespräch führen (Leitfaden zum Durchklicken)", "vorgespraech", "Leitfaden");
     return "";
   }
   return "";
@@ -336,6 +356,7 @@ function tabDetails(ev, el) {
   <div class="card"><h2>Leistungen</h2>
   <label class="check"><input type="checkbox" data-p="leistungen.dj"> DJ-Leistung</label>
   <label class="check"><input type="checkbox" data-p="leistungen.technik"> Licht- und Tontechnik</label>
+  ${ev.leistungen.dj ? paketWahl(ev) : ""}
   <label>Fotobox</label><select data-p="leistungen.fotobox">${Object.entries(FOTOBOX).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
   <label class="check"><input type="checkbox" data-p="leistungen.requisiten"> Requisiten und Hintergründe (+30 €)</label>
   <label class="check"><input type="checkbox" data-p="leistungen.layout"> Individuelles Drucklayout</label>
@@ -343,11 +364,102 @@ function tabDetails(ev, el) {
   <div class="card"><h2>Notizen</h2>${area("notizen", "Eigene Notizen (erscheinen auch im Kalender)", 6)}
   <h3>Verlauf</h3>${ev.verlauf.slice().reverse().map(v => `<div class="small"><span class="muted">${fmtDate(v.datum)}</span> · ${esc(v.text)}</div>`).join("")}</div></div>`;
   bindFields(el, ev, f => {
-    if (f.dataset.p.startsWith("leistungen.") || f.dataset.p === "typ") syncLeistungen(ev);
-    if (f.dataset.p === "typ") eventPage(ev.id, "details");
+    if (f.dataset.p.startsWith("leistungen.") || f.dataset.p === "typ" || f.dataset.p === "paket") syncLeistungen(ev);
+    if (["typ", "paket", "leistungen.dj", "leistungen.fotobox"].includes(f.dataset.p)) eventPage(ev.id, "details");
   });
 }
 
+function paketWahl(ev) {
+  const p = PAKETE().find(k => k.id === "paket-" + ev.paket);
+  return `<label>DJ-Paket</label><select data-p="paket"><option value="">Kein Paket (individuell)</option>${PAKETE().map(k => `<option value="${k.id.slice(6)}">${esc(k.name.replace("DJ-Paket ", ""))} · ab ${eur(k.preis)}</option>`).join("")}</select>
+  ${p?.inhalt?.length ? `<ul class="small muted" style="margin:6px 0 0;padding-left:18px">${p.inhalt.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+  ${istKombi(ev) ? `<div class="info small" style="margin-top:8px">🎁 Kombi-Vorteil aktiv: Requisiten, Hintergründe und Drucklayout sind gratis.</div>` : ev.paket ? `<p class="small muted">Mit Fotobox dazu: Requisiten, Hintergründe und Drucklayout gratis.</p>` : ""}`;
+}
+/* --- Vorgespräch: Leitfaden zum Durchklicken --- */
+function erstgespraech() { const e = newEvent({ quelle: "Telefon" }); e.verlauf = [{ datum: todayISO(), text: "Erstgespräch am Telefon" }]; DB.events.push(e); save(); go("#/event/" + e.id + "/vorgespraech"); }
+// f: [Pfad im Event, Frage, Feldart, Hinweis, nur für Typen]
+const LEITFADEN = [
+  { id: "rahmen", t: "1. Kennenlernen & Rahmen", f: [
+    ["kunde.vorname", "Vorname"], ["kunde.nachname", "Nachname"], ["kunde.telefon", "Telefon / WhatsApp", "tel"], ["kunde.email", "E-Mail", "email"],
+    ["typ", "Was wird gefeiert?", "typ"], ["datum", "Datum", "date"], ["beginn", "Spielzeit von", "time"], ["ende", "Spielzeit bis", "time"], ["personen", "Wie viele Gäste?", "number"],
+    ["vorgespraech.gaeste", "Wer feiert mit? (Alter, Familie/Freunde, Tanzfreude)", "area"]] },
+  { id: "location", t: "2. Location & Technik", f: [
+    ["location", "Location"], ["locationAdresse", "Adresse der Location"],
+    ["vorgespraech.locKontakt", "Ansprechpartner der Location (Name, Telefon)"],
+    ["vorgespraech.aufbau", "Aufbau: ab wann Zugang? Treppen/Aufzug, Parken, Ladezone", "area"],
+    ["vorgespraech.platz", "Wo stehen DJ und Tanzfläche? Strom in der Nähe?", "area"],
+    ["vorgespraech.laerm", "Lautstärkebegrenzung, Sperrstunde, Außenbereich?"],
+    ["vorgespraech.nebel", "Nebel/Hazer erlaubt? Rauchmelder?", "text", "Wichtig für Moving Heads (Premium)"]] },
+  { id: "paket", t: "3. Paket & Extras", f: [
+    ["paket", "Welches Paket?", "paket"], ["leistungen.fotobox", "Fotobox dazu?", "fotobox", "DJ-Paket + Fotobox: Requisiten, Hintergründe und Drucklayout gratis"],
+    ["vorgespraech.farben", "Hochzeitsfarben für die Ambientebeleuchtung", "text", "Ambiente und Premium", ["Hochzeit"]],
+    ["vorgespraech.sekt", "Sektempfang: wo, wann, welche Musik?", "area", "Ambiente: Box zum Selbst-Abspielen per Handy · Premium: 2 Std. DJ-Musik inklusive", ["Hochzeit"]],
+    ["hochzeit.trauung", "Freie Trauung? (Ort, Uhrzeit, Musik zum Einzug/Auszug)", "area", "", ["Hochzeit"]],
+    ["vorgespraech.mikro", "Reden und Mikrofon: wer spricht, wann?", "area"],
+    ["vorgespraech.verlaengerung", "Verlängerung möglich/gewünscht?", "text", "Jede weitere Stunde vor oder nach der Spielzeit: 100 €"]] },
+  { id: "ablauf", t: "4. Ablauf", f: [
+    ["hochzeit.ablauf", "Tagesablauf (Empfang, Essen, Reden, Torte, Spiele, Mitternachtssnack …)", "area"],
+    ["vorgespraech.einzug", "Einzug in den Saal: welches Lied?", "text", "", ["Hochzeit"]],
+    ["hochzeit.eroeffnungstanz", "Eröffnungstanz (Titel, Uhrzeit, Länge/Schnitt)", "text", "", ["Hochzeit"]],
+    ["vorgespraech.programm", "Spiele, Überraschungen, Programmpunkte der Gäste", "area"],
+    ["hochzeit.ansprechpartner", "Ansprechpartner am Tag (z. B. Trauzeuge) mit Telefon"]] },
+  { id: "musik", t: "5. Musik", f: [
+    ["vorgespraech.richtungen", "Musikrichtungen und Jahrzehnte", "area"], ["hochzeit.musikwuensche", "Lieblingssongs / Must-plays", "area"],
+    ["hochzeit.nogos", "No-Gos (Songs, Genres)", "area"], ["vorgespraech.essen", "Musik beim Essen (Stil, Lautstärke)"],
+    ["vorgespraech.gastwuensche", "Musikwünsche der Gäste annehmen?", "select:Ja|Nein|Nach Absprache"], ["vorgespraech.letzter", "Letzter Song des Abends"]] },
+  { id: "orga", t: "6. Organisatorisches", f: [
+    ["vorgespraech.verpflegung", "Verpflegung für den DJ (wann, wo?)"], ["vorgespraech.dienstleister", "Fotograf, Videograf, Planer (Kontakte)", "area"],
+    ["vorgespraech.fotos", "Darf ich Fotos/Videos für Website und Instagram nutzen?", "select:Ja|Nein|Nur ohne erkennbare Gesichter"],
+    ["vorgespraech.dresscode", "Dresscode für den DJ?"], ["kunde.strasse", "Rechnungsadresse: Straße"], ["kunde.plz", "PLZ"], ["kunde.ort", "Ort"],
+    ["vorgespraech.zahlung", "Anzahlung, Storno und Ablauf erklärt", "check"]] }
+];
+function leitfadenFeld(ev, [p, l, typ = "text", hint = ""]) {
+  const h = hint ? `<div class="small muted" style="margin-top:2px">${esc(hint)}</div>` : "";
+  if (typ === "area") return `<div><label>${esc(l)}</label><textarea data-p="${p}" rows="2"></textarea>${h}</div>`;
+  if (typ === "check") return `<label class="check"><input type="checkbox" data-p="${p}"> ${esc(l)}</label>${h}`;
+  if (typ === "paket") return `<div>${paketWahl(ev)}</div>`;
+  if (typ === "typ") return `<div><label>${esc(l)}</label><select data-p="typ">${TYPEN.map(x => `<option>${x}</option>`).join("")}</select></div>`;
+  if (typ === "fotobox") return `<div><label>${esc(l)}</label><select data-p="${p}">${Object.entries(FOTOBOX).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>${h}</div>`;
+  if (typ.startsWith("select:")) return `<div><label>${esc(l)}</label><select data-p="${p}"><option value="">–</option>${typ.slice(7).split("|").map(o => `<option>${esc(o)}</option>`).join("")}</select>${h}</div>`;
+  return `<div><label>${esc(l)}</label><input data-p="${p}" type="${typ}">${h}</div>`;
+}
+const leitfadenFuer = ev => LEITFADEN.map(s => ({ ...s, f: s.f.filter(f => !f[4] || f[4].includes(ev.typ)) }));
+function tabVorgespraech(ev, el) {
+  ev.vorgespraech ||= {}; ev.vorgespraech.done ||= {};
+  const secs = leitfadenFuer(ev);
+  const fertig = secs.filter(s => ev.vorgespraech.done[s.id]).length;
+  el.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="head"><div><h2 style="margin:0">Leitfaden fürs Vorgespräch</h2>
+  <p class="small muted" style="margin:4px 0 0">Einfach von oben nach unten durchgehen. Alles wird sofort gespeichert und fließt automatisch in Angebot, Vertrag und Ablaufplan.</p></div>
+  <div class="row"><button class="btn small" id="vgPrint">🖨 Ablaufplan drucken</button><button class="btn small primary" id="vgDone">${ev.vorgespraech.datum ? `✓ Geführt am ${fmtDate(ev.vorgespraech.datum)}` : "Vorgespräch abgeschlossen"}</button></div></div>
+  <div style="height:6px;background:var(--line,#eee);border-radius:4px;margin-top:10px"><div style="height:6px;width:${Math.round(fertig / secs.length * 100)}%;background:var(--accent);border-radius:4px"></div></div>
+  <div class="small muted" style="margin-top:4px">${fertig} von ${secs.length} Themen besprochen</div></div>
+  <div class="grid g2">${secs.map(s => `<div class="card${ev.vorgespraech.done[s.id] ? " vg-done" : ""}"><div class="head"><h2 style="margin:0">${esc(s.t)}</h2><label class="check small" style="margin:0"><input type="checkbox" data-p="vorgespraech.done.${s.id}"> besprochen</label></div>
+  ${s.f.map(f => leitfadenFeld(ev, f)).join("")}</div>`).join("")}</div>`;
+  bindFields(el, ev, f => {
+    const p = f.dataset.p;
+    if (p === "paket" || p === "typ" || p.startsWith("leistungen.")) { syncLeistungen(ev); if (p === "typ") return eventPage(ev.id, "vorgespraech"); tabVorgespraech(ev, el); }
+    if (p.startsWith("vorgespraech.done.")) tabVorgespraech(ev, el);
+  });
+  $("#vgDone").onclick = () => {
+    if (!ev.vorgespraech.datum) { ev.vorgespraech.datum = todayISO(); ev.verlauf.push({ datum: todayISO(), text: "Vorgespräch geführt" }); save(); toast("Vorgespräch gespeichert"); }
+    eventPage(ev.id, "vorgespraech");
+  };
+  $("#vgPrint").onclick = () => printDoc(ablaufplanHTML(ev), `Ablaufplan ${kundeName(ev)}`);
+}
+function ablaufplanHTML(ev) {
+  const wert = (p, typ) => {
+    if (typ === "paket") { const k = PAKETE().find(k => k.id === "paket-" + ev.paket); return k ? k.name : ""; }
+    if (typ === "fotobox") return ev.leistungen.fotobox !== "nein" ? FOTOBOX[ev.leistungen.fotobox] : "";
+    const v = getP(ev, p); if (typ === "check") return v ? "Ja" : "";
+    if (typ === "date") return v ? fmtDate(v) : "";
+    return v == null ? "" : String(v);
+  };
+  return `<div class="page"><img src="${logoUrl(true)}" class="vlogo"><h1>Ablaufplan: ${esc(ev.typ)} ${esc(kundeName(ev))}</h1>
+  <div class="meta">${fmtDate(ev.datum)}${ev.location ? " · " + esc(ev.location) : ""}${ev.kunde.telefon ? " · Kunde: " + esc(ev.kunde.telefon) : ""}</div>
+  ${leitfadenFuer(ev).map(s => { const rows = s.f.map(([p, l, typ]) => [l, wert(p, typ)]).filter(([, v]) => v.trim());
+    return rows.length ? `<h2>${esc(s.t.replace(/^\d+\. /, ""))}</h2><table>${rows.map(([l, v]) => `<tr><td style="width:38%;color:#555;vertical-align:top">${esc(l)}</td><td>${esc(v).replace(/\n/g, "<br>")}</td></tr>`).join("")}</table>` : ""; }).join("")}
+  ${ev.notizen ? `<h2>Notizen</h2><p>${esc(ev.notizen).replace(/\n/g, "<br>")}</p>` : ""}</div>`;
+}
 function tabHochzeit(ev, el) {
   el.innerHTML = `<div class="grid g2"><div class="card"><h2>Brautpaar</h2><div class="f2">${input("hochzeit.partner1", "Partner/in 1")}${input("hochzeit.partner2", "Partner/in 2")}</div>
   ${input("hochzeit.ansprechpartner", "Ansprechpartner am Tag (Trauzeuge o. Ä.) mit Telefon")}
@@ -362,22 +474,43 @@ function tabHochzeit(ev, el) {
 function vorschlagPositionen(ev) {
   const k = Object.fromEntries(DB.settings.katalog.map(x => [x.id, x]));
   const pos = [];
-  const add = id => k[id] && pos.push({ kid: id, text: k[id].name, menge: 1, preis: k[id].preis });
-  if (ev.leistungen.dj) add({ Hochzeit: "dj-hochzeit", Firmenfeier: "dj-firma" }[ev.typ] || (ev.typ === "Fotobox-Vermietung" ? null : "dj-privat"));
+  const add = (id, extra = {}) => k[id] && pos.push({ kid: id, text: k[id].name, menge: 1, preis: k[id].preis, ...(k[id].inhalt?.length ? { beschreibung: [...k[id].inhalt] } : {}), ...extra });
+  if (ev.paket == null && ev.typ === "Hochzeit") ev.paket = "basis";
+  if (ev.leistungen.dj) add(ev.paket && k["paket-" + ev.paket] ? "paket-" + ev.paket : { Hochzeit: "dj-hochzeit", Firmenfeier: "dj-firma" }[ev.typ] || (ev.typ === "Fotobox-Vermietung" ? null : "dj-privat"));
   if (ev.leistungen.fotobox === "digital") add("fb-digital");
   if (ev.leistungen.fotobox === "druck") add("fb-druck");
-  if (ev.leistungen.requisiten) add("fb-requisiten");
-  if (ev.leistungen.layout) add("fb-layout");
+  if (istKombi(ev)) { ev.leistungen.requisiten = ev.leistungen.layout = true; add("fb-requisiten", KOMBI("fb-requisiten")); add("fb-layout", KOMBI("fb-layout")); }
+  else { if (ev.leistungen.requisiten) add("fb-requisiten"); if (ev.leistungen.layout) add("fb-layout"); }
   add("anfahrt");
   return pos;
 }
-const AUTO_KIDS = ["dj-hochzeit", "dj-privat", "dj-firma", "fb-digital", "fb-druck", "fb-requisiten", "fb-layout", "anfahrt"];
+// Kombi-Vorteil: DJ-Paket + Fotobox = Requisiten, Hintergründe und Drucklayout gratis
+const istKombi = ev => !!ev.leistungen?.dj && !!ev.paket && ev.leistungen.fotobox !== "nein";
+const KOMBI = id => ({ preis: 0, kombi: true, text: (DB.settings.katalog.find(k => k.id === id)?.name || "") + " – gratis (Kombi-Vorteil DJ-Paket + Fotobox)" });
+function kombiSync(ev) {
+  const kombi = istKombi(ev);
+  for (const id of ["fb-requisiten", "fb-layout"]) {
+    const p = ev.positionen.find(x => x.kid === id);
+    if (kombi) {
+      if (p) Object.assign(p, KOMBI(id)); else ev.positionen.push({ kid: id, menge: 1, ...KOMBI(id) });
+    } else if (p?.kombi) {
+      if (ev.leistungen.fotobox === "nein") ev.positionen = ev.positionen.filter(x => x !== p);
+      else { const k = DB.settings.katalog.find(x => x.id === id); Object.assign(p, { kombi: false, text: k?.name || p.text, preis: k?.preis ?? null }); }
+    }
+  }
+  if (kombi) ev.leistungen.requisiten = ev.leistungen.layout = true;
+  else if (ev.leistungen.fotobox === "nein") ev.leistungen.requisiten = ev.leistungen.layout = false;
+}
+const PAKETE = () => DB.settings.katalog.filter(k => k.id.startsWith("paket-"));
+const AUTO_KIDS = ["paket-basis", "paket-ambiente", "paket-premium", "dj-hochzeit", "dj-privat", "dj-firma", "fb-digital", "fb-druck", "fb-requisiten", "fb-layout", "anfahrt"];
 // Leistungen (Details) und Angebotspositionen synchron halten, eigene Preise bleiben erhalten
 function syncLeistungen(ev) {
   const want = vorschlagPositionen(ev);
   const wantKids = want.map(p => p.kid);
   ev.positionen = ev.positionen.filter(p => !AUTO_KIDS.includes(p.kid) || wantKids.includes(p.kid) || p.kid === "anfahrt");
   for (const w of want) if (!ev.positionen.some(p => p.kid === w.kid)) ev.positionen.push(w);
+  kombiSync(ev);
+  ev.positionen.sort((a, b) => (a.kid === "anfahrt") - (b.kid === "anfahrt")); // Anfahrt immer ans Ende
   save();
 }
 function chipToggle(ev, item) {
@@ -391,7 +524,12 @@ function chipToggle(ev, item) {
   if (on && item.id === "fb-druck") ev.positionen = ev.positionen.filter(p => p.kid !== "fb-digital");
   if (item.id === "fb-requisiten") L.requisiten = on;
   if (item.id === "fb-layout") L.layout = on;
-  if (item.id.startsWith("dj-")) L.dj = ev.positionen.some(p => String(p.kid).startsWith("dj-"));
+  if (item.id.startsWith("paket-")) {
+    ev.paket = on ? item.id.slice(6) : "";
+    if (on) { ev.positionen = ev.positionen.filter(p => !/^(paket|dj)-/.test(p.kid || "") || p.kid === item.id); const p = ev.positionen.find(p => p.kid === item.id); if (item.inhalt?.length) p.beschreibung = [...item.inhalt]; }
+  }
+  if (/^(dj|paket)-/.test(item.id)) L.dj = ev.positionen.some(p => /^(dj|paket)-/.test(p.kid || ""));
+  kombiSync(ev);
   save();
 }
 function tabAngebot(ev, el) {
@@ -402,7 +540,7 @@ function tabAngebot(ev, el) {
     <div class="card"><div class="head"><h2>Positionen</h2><div class="row">
     <button class="btn small" id="regen">↻ Aus Leistungen neu erzeugen</button><button class="btn small" id="addKat">+ Aus Preisliste</button><button class="btn small" id="addPos">+ Freie Position</button></div></div>
     <table class="pos"><tr><th>Leistung</th><th style="width:90px">Menge</th><th style="width:140px">Preis (€)</th><th style="width:120px" class="right">Summe</th><th style="width:40px"></th></tr>
-    ${ev.positionen.map((p, i) => `<tr><td><input data-i="${i}" data-k="text" value="${esc(p.text)}"></td><td><input data-i="${i}" data-k="menge" type="number" min="1" value="${esc(p.menge)}"></td>
+    ${ev.positionen.map((p, i) => `<tr><td><input data-i="${i}" data-k="text" value="${esc(p.text)}">${p.beschreibung?.length ? `<div class="small muted" style="margin:4px 2px 0">${p.beschreibung.map(esc).join(" · ")}</div>` : ""}</td><td><input data-i="${i}" data-k="menge" type="number" min="1" value="${esc(p.menge)}"></td>
     <td><input data-i="${i}" data-k="preis" type="number" step="0.01" placeholder="offen" value="${p.preis ?? ""}"></td><td class="right">${p.preis == null || p.preis === "" ? "<span class='muted'>offen</span>" : eur(p.preis * (p.menge || 1))}</td><td><button class="btn small" data-del="${i}">✕</button></td></tr>`).join("")}
     <tr><td colspan="3" class="right"><strong>Gesamt</strong></td><td class="right"><strong>${eur(summe(ev))}</strong></td><td></td></tr></table>
     ${ev.positionen.some(p => p.preis == null || p.preis === "") ? `<div class="note">Einige Positionen haben noch keinen Preis. Trag ihn hier ein oder hinterlege ihn dauerhaft unter Einstellungen → Preisliste.</div>` : ""}
@@ -461,9 +599,10 @@ function angebotHTML(ev) {
   <p style="margin-top:14px">Hallo ${esc(ev.kunde.vorname || "")},<br>vielen Dank für deine Anfrage. Gerne biete ich dir folgende Leistungen an:</p>
   <p class="meta"><strong>${esc(ev.typ)}</strong> am ${fmtDate(ev.datum)}${ev.beginn ? `, ${esc(ev.beginn)}–${esc(ev.ende || "open end")} Uhr` : ""}${ev.location ? `, ${esc(ev.location)}` : ""}${ev.personen ? `, ca. ${esc(ev.personen)} Gäste` : ""}</p>
   <table><tr><th>Pos.</th><th>Leistung</th><th class="r">Menge</th><th class="r">Einzelpreis</th><th class="r">Gesamt</th></tr>
-  ${ev.positionen.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p.text)}</td><td class="r">${esc(p.menge || 1)}</td><td class="r">${eur(p.preis)}</td><td class="r">${p.preis == null ? "nach Absprache" : eur(p.preis * (p.menge || 1))}</td></tr>`).join("")}
+  ${ev.positionen.map((p, i) => `<tr><td style="vertical-align:top">${i + 1}</td><td>${esc(p.text)}${p.beschreibung?.length ? `<ul style="margin:3px 0 0;font-size:9.5pt;color:#444">${p.beschreibung.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</td><td class="r">${esc(p.menge || 1)}</td><td class="r">${eur(p.preis)}</td><td class="r">${p.preis == null ? "nach Absprache" : eur(p.preis * (p.menge || 1))}</td></tr>`).join("")}
   <tr class="tot"><td></td><td>Gesamtbetrag</td><td></td><td></td><td class="r">${eur(summe(ev))}</td></tr></table>
   ${DB.settings.kleinunternehmer ? "<p>Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.</p>" : ""}
+  ${istKombi(ev) ? "<p>🎁 <strong>Kombi-Vorteil:</strong> Weil du DJ und Fotobox zusammen buchst, sind Requisiten, Hintergründe und das individuelle Drucklayout gratis.</p>" : ev.paket && ev.leistungen.fotobox === "nein" ? "<p class=\"meta\">Tipp: Mit der Fotobox dazu bekommst du Requisiten, Hintergründe und ein individuelles Drucklayout gratis.</p>" : ""}
   <p>Bei Buchung wird eine Anzahlung von ${eur(anzahlungBetrag(ev))} fällig, der Restbetrag bis ${DB.settings.restFaelligTageVorher} Tage vor der Veranstaltung. Die Buchung wird mit einem kurzen Vertrag festgehalten.</p>
   <p>Ich freue mich auf deine Rückmeldung!<br>Liebe Grüße<br>${esc(f.name)}</p>
   <div class="foot">${esc(f.name)}${f.inhaber ? " · Inh. " + esc(f.inhaber) : ""} · ${esc(f.strasse)}, ${esc(f.plz)} ${esc(f.ort)} · ${esc(f.email)} · ${esc(f.web)}${f.steuernr ? " · St.-Nr. " + esc(f.steuernr) : ""}${f.iban ? " · IBAN " + esc(f.iban) : ""}</div></div>`;
@@ -761,7 +900,8 @@ async function einstellungen() {
   <h3>Logo</h3><div class="row"><img src="${logoUrl()}" style="max-height:60px"><input type="file" id="logo" accept="image/*" style="max-width:260px">${S.logo ? `<button class="btn small" id="logoDel">Standard-Logo nutzen</button>` : ""}</div></div>
   <div class="card"><div class="head"><h2>Preisliste</h2><button class="btn small" id="katAdd">+ Position</button></div>
   <p class="small muted">Leer lassen = „nach Absprache“. Diese Preise landen automatisch in neuen Angeboten.</p>
-  <table>${S.katalog.map((k, i) => `<tr><td><input data-p="katalog.${i}.name"></td><td style="width:120px"><input type="number" step="0.01" data-p="katalog.${i}.preis" placeholder="offen"></td><td style="width:40px"><button class="btn small" data-kdel="${i}">✕</button></td></tr>`).join("")}</table></div>
+  <table>${S.katalog.map((k, i) => `<tr><td><input data-p="katalog.${i}.name">${k.inhalt ? `<textarea data-inh="${i}" rows="${k.inhalt.length + 1}" class="small" style="margin-top:4px" placeholder="Inhalt, eine Zeile pro Punkt">${esc(k.inhalt.join("\n"))}</textarea>` : ""}</td><td style="width:120px;vertical-align:top"><input type="number" step="0.01" data-p="katalog.${i}.preis" placeholder="offen"></td><td style="width:40px;vertical-align:top"><button class="btn small" data-kdel="${i}">✕</button></td></tr>`).join("")}</table>
+  <p class="small muted">Paketinhalte erscheinen im Angebot und im Vertrag. Wer ein DJ-Paket und die Fotobox bucht, bekommt Requisiten, Hintergründe und Drucklayout automatisch gratis.</p></div>
   <div class="card" id="mbCard"><h2>WISO MeinBüro</h2><div id="mbState" class="small muted">Prüfe …</div>
   <details><summary class="small">So richtest du es einmalig ein</summary><ol class="small">
   <li>In <a href="https://app.meinbuero.de" target="_blank">MeinBüro</a> anmelden → <strong>Marktplatz → Eigene Erweiterungen → Erweiterung erstellen</strong> (Herausgeber-Angaben ausfüllen).</li>
@@ -805,6 +945,7 @@ async function einstellungen() {
   bindFields(app, S);
   $("#logo").onchange = e => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { S.logo = r.result; save(); einstellungen(); route(); }; r.readAsDataURL(f); };
   $("#logoDel") && ($("#logoDel").onclick = () => { S.logo = ""; save(); einstellungen(); });
+  $$("[data-inh]", app).forEach(t => t.onchange = () => { S.katalog[t.dataset.inh].inhalt = t.value.split("\n").map(x => x.trim()).filter(Boolean); save(); });
   $("#katAdd").onclick = () => { S.katalog.push({ id: uid(), name: "Neue Leistung", preis: null }); save(); einstellungen(); };
   $$("[data-kdel]", app).forEach(b => b.onclick = () => { S.katalog.splice(b.dataset.kdel, 1); save(); einstellungen(); });
   $("#exp").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(DB, null, 1)], { type: "application/json" })); a.download = `dj-hendrix-sicherung-${todayISO()}.json`; a.click(); };
