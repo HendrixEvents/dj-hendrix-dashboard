@@ -52,11 +52,16 @@ async function load() {
   await save(true);
 }
 let saveTimer = null;
+// Sichtbare Speicher-Anzeige oben rechts
+function saveState(t, cls = "") { const el = document.getElementById("saveState"); if (el) { el.textContent = t; el.className = cls; } }
+const uhr = () => new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
 function save(now) {
   clearTimeout(saveTimer);
+  saveState("Speichert …", "busy");
   const run = () => { saveTimer = null; return fetch("/api/db", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(DB) })
-    .then(r => r.json()).then(r => { if (r.rev) { const merged = r.rev > (DB.rev || 0) + 1; DB.rev = r.rev; if (merged) refreshFromServer(); } })
-    .catch(() => toast("Speichern fehlgeschlagen – läuft der Server noch?")); };
+    .then(r => { if (!r.ok) throw new Error(); return r.json(); })
+    .then(r => { saveState("✓ Gespeichert · " + uhr() + " Uhr", "ok"); if (r.rev) { const merged = r.rev > (DB.rev || 0) + 1; DB.rev = r.rev; if (merged) refreshFromServer(); } })
+    .catch(() => { saveState("⚠︎ Nicht gespeichert – läuft das Dashboard noch?", "err"); toast("Speichern fehlgeschlagen – läuft der Server noch?"); }); };
   if (now) return run();
   saveTimer = setTimeout(run, 300);
 }
