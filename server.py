@@ -152,6 +152,13 @@ class Handler(SimpleHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
+    def end_headers(self):
+        # Programmdateien nie aus dem Browser-Zwischenspeicher nehmen, damit nach einem Update sofort
+        # die neue Version angezeigt wird.
+        if not any(b"Cache-Control" in h for h in getattr(self, "_headers_buffer", [])):
+            self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
     def _send(self, code, body, ctype="application/json; charset=utf-8"):
         if isinstance(body, (dict, list)):
             body = json.dumps(body, ensure_ascii=False)
