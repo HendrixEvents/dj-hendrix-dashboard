@@ -44,6 +44,8 @@ async function load() {
     if (pr) pr.inhalt = (pr.inhalt || []).map(x => x === "Bewegte Lichteffekte wie im Club (Moving Heads)" ? "Bewegte Lichteffekte wie im Club: Moving Heads auf Towern" : x);
     data.katalogVersion = 4;
   }
+  { const ev = data.vorlagen?.emailVertrag, alt = "Bitte schick mir den Vertrag unterschrieben zurück (Foto oder Scan reicht).";
+    if (ev?.text?.includes(alt)) ev.text = ev.text.replace(alt, d.vorlagen.emailVertrag.text.match(/Unterschreiben geht[\s\S]*?natürlich auch\./)[0]); }
   if ((data.vertragVersion || 1) < d.vertragVersion) { // neuer Mustervertrag, alter bleibt als Sicherung
     if (data.vorlagen.vertrag && data.vorlagen.vertrag !== d.vorlagen.vertrag) data.vorlagen.vertragAlt = data.vorlagen.vertrag;
     data.vorlagen.vertrag = d.vorlagen.vertrag; data.vertragVersion = d.vertragVersion;
@@ -833,7 +835,7 @@ const DOC_CSS = `body{font-family:-apple-system,Helvetica,Arial,sans-serif;color
 .snd{text-align:right;font-size:9pt;color:#555}.addr{margin:14mm 0 10mm}.addr .small{font-size:7.5pt;color:#777;border-bottom:1px solid #ccc;display:table;margin-bottom:4px}
 h1{font-size:17pt;margin:0 0 4px}h2{font-size:12pt;margin:16px 0 4px}table{width:100%;border-collapse:collapse;margin:14px 0}th,td{padding:7px 6px;border-bottom:1px solid #ddd;text-align:left}
 th{font-size:9pt;color:#666}.r{text-align:right}.tot td{font-weight:700;border-bottom:2px solid #333}.meta{color:#555;font-size:10pt}.foot{margin-top:18mm;font-size:8.5pt;color:#777;border-top:1px solid #ddd;padding-top:6px}
-.sig{display:flex;gap:20mm;margin-top:6mm;page-break-inside:avoid}.sig>div{flex:1}.sig .ln{border-top:1px solid #333;padding-top:4px;font-size:9pt;margin-top:16mm}.vlogo{float:right;max-height:52px;margin:0 0 6mm 8mm}ul{margin:4px 0;padding-left:18px}p{margin:6px 0}
+.sig{display:flex;gap:20mm;margin-top:6mm;page-break-inside:avoid}.sig>div{flex:1}.sig .slot{height:17mm;display:flex;align-items:flex-end;font-size:10.5pt;padding-bottom:1mm}.sig .slot img{max-height:16mm;max-width:70mm}.sig .ln2{border-top:1px solid #333;padding-top:4px;font-size:9pt}.sig .ln{border-top:1px solid #333;padding-top:4px;font-size:9pt;margin-top:16mm}.vlogo{float:right;max-height:52px;margin:0 0 6mm 8mm}ul{margin:4px 0;padding-left:18px}p{margin:6px 0}
 .pv th{background:#f6efe4;color:#1d2330;font-size:11pt;text-align:left;vertical-align:top;border:1px solid #e6dccb}.pv td{border:1px solid #e6dccb;font-size:9.5pt}.pv .pp{font-size:10pt;color:#9a7646;font-weight:600;margin-top:2px}.pv ul{padding-left:16px;margin:2px 0}
 @media print{.page{padding:0}@page{margin:16mm 18mm}}`;
 const mitPaketen = ev => !ev.einzelpreis && !!ev.leistungen?.dj && PAKETE().length > 0 && (ev.typ === "Hochzeit" || !!ev.paket);
@@ -901,6 +903,14 @@ function angebotHTML(ev) {
   <p>Ich freue mich auf deine Rückmeldung!<br>Liebe Grüße<br>${esc(f.name)}</p>
   <div class="foot">${esc(f.name)}${f.inhaber ? " · Inh. " + esc(f.inhaber) : ""} · ${esc(f.strasse)}, ${esc(f.plz)} ${esc(f.ort)} · ${esc(f.email)} · ${esc(f.web)}${f.steuernr ? " · St.-Nr. " + esc(f.steuernr) : ""}${f.iban ? " · IBAN " + esc(f.iban) : ""}</div></div>`;
 }
+// Unterschriften: deine wird automatisch eingesetzt, der Kunde unterschreibt im PDF oder auf Papier
+function unterschriftBlock() {
+  const S = DB.settings, slot = (inhalt, label) => `<div class="slot">${inhalt}</div><div class="ln2">${label}</div>`;
+  const dj = S.unterschrift
+    ? slot(`${esc(S.firma.ort || "")}, ${fmtDate(todayISO())}`, "Ort, Datum") + slot(`<img src="${S.unterschrift}" alt="">`, `Unterschrift ${esc(S.firma.name)} (DJ)`)
+    : slot("", "Ort, Datum") + slot("", `Unterschrift ${esc(S.firma.name)} (DJ)`);
+  return `<div class="sig"><div>${dj}</div><div>${slot("", "Ort, Datum") + slot("", "Unterschrift Auftraggeber/in")}</div></div>`;
+}
 function md(text) {
   // sehr einfache Umwandlung: # Überschrift, ## Abschnitt, - Liste, **fett**
   const out = []; let list = false;
@@ -910,7 +920,7 @@ function md(text) {
     if (list) { out.push("</ul>"); list = false; }
     if (raw.startsWith("## ")) out.push(`<h2>${l.slice(3)}</h2>`);
     else if (raw.startsWith("# ")) out.push(`<h1>${l.slice(2)}</h1>`);
-    else if (raw.trim() === "[[unterschrift]]") out.push(`<div class="sig"><div><div class="ln">Ort, Datum</div><div class="ln">Unterschrift ${esc(DB.settings.firma.name)} (DJ)</div></div><div><div class="ln">Ort, Datum</div><div class="ln">Unterschrift Auftraggeber/in</div></div></div>`);
+    else if (raw.trim() === "[[unterschrift]]") out.push(unterschriftBlock());
     else if (raw.trim()) out.push(`<p>${l}</p>`);
   }
   if (list) out.push("</ul>");
@@ -1196,6 +1206,28 @@ function vorlagen() {
 
 /* ---------- Einstellungen ---------- */
 // Leiste mit Sprungzielen zu allen Bereichen einer langen Seite
+function unterschriftPad(S) {
+  const c = $("#sigPad"), x = c.getContext("2d"); let zieht = false, leer = true;
+  x.lineWidth = 2.6; x.lineCap = x.lineJoin = "round"; x.strokeStyle = "#1a2340";
+  const pt = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+  c.onpointerdown = e => { zieht = true; leer = false; c.setPointerCapture(e.pointerId); x.beginPath(); x.moveTo(...pt(e)); };
+  c.onpointermove = e => { if (zieht) { x.lineTo(...pt(e)); x.stroke(); } };
+  c.onpointerup = c.onpointercancel = () => { zieht = false; };
+  $("#sigClear").onclick = () => { x.clearRect(0, 0, c.width, c.height); leer = true; };
+  // nur den gezeichneten Bereich speichern, transparent
+  const zuschneiden = src => { const d = src.getContext("2d").getImageData(0, 0, src.width, src.height).data; let a = src.width, b = src.height, cc = 0, dd = 0;
+    for (let yy = 0; yy < src.height; yy++) for (let xx = 0; xx < src.width; xx++) if (d[(yy * src.width + xx) * 4 + 3] > 20) { a = Math.min(a, xx); b = Math.min(b, yy); cc = Math.max(cc, xx); dd = Math.max(dd, yy); }
+    if (cc <= a) return null; const o = document.createElement("canvas"); o.width = cc - a + 12; o.height = dd - b + 12; o.getContext("2d").drawImage(src, a - 6, b - 6, o.width, o.height, 0, 0, o.width, o.height); return o.toDataURL("image/png"); };
+  $("#sigSave").onclick = () => { if (leer) return toast("Erst im Feld unterschreiben"); const u = zuschneiden(c); if (!u) return; S.unterschrift = u; save(); toast("Unterschrift gespeichert"); einstellungen(); };
+  // Foto: Papier weiß machen, nur die Tinte behalten
+  $("#sigFile").onchange = e => { const f = e.target.files[0]; if (!f) return; const img = new Image(); img.onload = () => {
+    const k = Math.min(1, 900 / img.width), t = document.createElement("canvas"); t.width = img.width * k; t.height = img.height * k; const g = t.getContext("2d"); g.drawImage(img, 0, 0, t.width, t.height);
+    const id = g.getImageData(0, 0, t.width, t.height), d = id.data;
+    for (let i = 0; i < d.length; i += 4) { const hell = (d[i] + d[i + 1] + d[i + 2]) / 3; if (hell > 150) d[i + 3] = 0; else { d[i] = 26; d[i + 1] = 35; d[i + 2] = 64; d[i + 3] = Math.min(255, (150 - hell) * 3); } }
+    g.putImageData(id, 0, 0); const u = zuschneiden(t); if (!u) return toast("Auf dem Bild war keine Unterschrift zu erkennen");
+    S.unterschrift = u; save(); toast("Unterschrift gespeichert"); einstellungen(); }; img.src = URL.createObjectURL(f); };
+  $("#sigDel") && ($("#sigDel").onclick = () => { S.unterschrift = ""; save(); einstellungen(); });
+}
 function sprungLeiste() {
   const hs = $$(".card > h2, .card > .head > h2", app); if (hs.length < 4) return;
   hs.forEach((h, i) => h.closest(".card").id ||= "abschnitt" + i);
@@ -1214,6 +1246,12 @@ async function einstellungen() {
   <div class="f2">${input("restFaelligTageVorher", "Rest fällig (Tage vor Event)", "number")}${input("angebotGueltigTage", "Angebot gültig (Tage)", "number")}</div>
   ${input("verlaengerung", "Verlängerungsstunde (Text oder Betrag)")}
   <h3>Logo</h3><div class="row"><img src="${logoUrl()}" style="max-height:60px"><input type="file" id="logo" accept="image/*" style="max-width:260px">${S.logo ? `<button class="btn small" id="logoDel">Standard-Logo nutzen</button>` : ""}</div></div>
+  <div class="card" style="grid-column:1/-1"><h2>Deine Unterschrift</h2>
+  <p class="small muted">Wird automatisch mit Ort und Datum in jeden Vertrag gesetzt. Sie bleibt nur auf diesem Mac. Zeichne mit Maus oder Trackpad (auf dem Trackpad: Taste gedrückt halten und ziehen) oder lade ein Foto deiner Unterschrift hoch (am besten schwarz auf weißem Papier).</p>
+  <div class="row" style="align-items:flex-start;gap:16px"><div><canvas id="sigPad" width="520" height="160" style="border:1px dashed #bbb;border-radius:8px;background:#fff;touch-action:none;cursor:crosshair;max-width:100%"></canvas>
+  <div class="row" style="margin-top:6px"><button class="btn small primary" id="sigSave">Unterschrift übernehmen</button><button class="btn small" id="sigClear">Feld leeren</button>
+  <label class="btn small" style="cursor:pointer">Bild hochladen<input type="file" id="sigFile" accept="image/*" style="display:none"></label></div></div>
+  <div><div class="small muted">Aktuell im Vertrag:</div>${S.unterschrift ? `<img src="${S.unterschrift}" style="max-height:70px;display:block;margin:6px 0;background:#fff"><button class="btn small danger" id="sigDel">Entfernen</button>` : `<div class="small" style="margin-top:6px">Noch keine. Im Vertrag bleibt die Linie leer.</div>`}</div></div></div>
   <div class="card" style="grid-column:1/-1"><div class="head"><h2>Preisliste</h2><button class="btn small" id="katAdd">+ Position</button></div>
   <p class="small muted">Leer lassen = „nach Absprache“. Diese Preise landen automatisch in neuen Angeboten.</p>
   <table>${S.katalog.map((k, i) => `<tr><td><input data-p="katalog.${i}.name">${k.inhalt ? `<textarea data-inh="${i}" rows="${k.inhalt.length + 1}" class="small" style="margin-top:4px" placeholder="Inhalt, eine Zeile pro Punkt">${esc(k.inhalt.join("\n"))}</textarea>` : ""}</td><td style="width:120px;vertical-align:top"><input type="number" step="0.01" data-p="katalog.${i}.preis" placeholder="offen"></td><td style="width:40px;vertical-align:top"><button class="btn small" data-kdel="${i}">✕</button></td></tr>`).join("")}</table>
@@ -1262,6 +1300,7 @@ async function einstellungen() {
   <div class="row"><button class="btn small" id="exp">Sicherung herunterladen</button><label class="btn small">Sicherung einspielen<input type="file" id="imp" accept=".json" class="hidden"></label></div></div></div>`;
   bindFields(app, S);
   $("#logo").onchange = e => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { S.logo = r.result; save(); einstellungen(); route(); }; r.readAsDataURL(f); };
+  unterschriftPad(S);
   $("#logoDel") && ($("#logoDel").onclick = () => { S.logo = ""; save(); einstellungen(); });
   $$("[data-arg]", app).forEach(t => t.onchange = () => { S.argumente ||= {}; S.argumente[t.dataset.arg] = t.value.split("\n").map(x => x.trim()).filter(Boolean); save(); });
   $$("[data-inh]", app).forEach(t => t.onchange = () => { S.katalog[t.dataset.inh].inhalt = t.value.split("\n").map(x => x.trim()).filter(Boolean); save(); });
