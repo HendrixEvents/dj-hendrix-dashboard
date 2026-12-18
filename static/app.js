@@ -177,7 +177,9 @@ function dashboard() {
   const todos = [];
   for (const e of evs) {
     if (e.status === "Anfrage") todos.push([e, "Anfrage beantworten und Angebot schicken"]);
-    if (e.status === "Angebot" && e.angebot.datum && daysUntil(addDays(e.angebot.datum, 5)) <= 0) todos.push([e, "Beim Angebot nachfragen"]);
+    const nf = e.vorgespraech?.nachfassen;
+    if (["Anfrage", "Angebot"].includes(e.status) && nf && daysUntil(nf) <= 0) todos.push([e, "Nachfassen (wie im Erstgespräch vereinbart)"]);
+    else if (e.status === "Angebot" && e.angebot.datum && daysUntil(addDays(e.angebot.datum, 5)) <= 0) todos.push([e, "Beim Angebot nachfragen"]);
     if (["Vertrag", "Gebucht"].includes(e.status) && !e.zahlung.anzahlung && summe(e) > 0) todos.push([e, `Anzahlung ${eur(anzahlungBetrag(e))} offen`]);
     if (e.status === "Gebucht" && e.datum && daysUntil(e.datum) <= 7 && daysUntil(e.datum) >= 0) todos.push([e, "Erinnerung an den Kunden schicken"]);
     if (e.status === "Gebucht" && e.datum && daysUntil(e.datum) < 0) todos.push([e, "Event als erledigt markieren und Rechnung prüfen"]);
@@ -199,12 +201,26 @@ function dashboard() {
   </div>`;
   aiBanner();
   updateBanner();
+  fensterTipp();
   $$(".kpi", app).forEach(k => k.onclick = () => go(k.dataset.h));
   $$("[data-id]", app).forEach(k => k.onclick = () => go("#/event/" + k.dataset.id));
   $("#newBtn").onclick = () => { const e = newEvent(); DB.events.push(e); save(); go("#/event/" + e.id); };
   $("#aiBtn").onclick = aiImport;
   $("#callBtn") && ($("#callBtn").onclick = erstgespraech);
 }
+/* ---------- Eigenes Fenster (Web-App im Dock) ---------- */
+const imEigenenFenster = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+function fensterTipp() {
+  if (imEigenenFenster() || DB.settings.fensterTippAus) return;
+  const box = $(".grid.g4", app); if (!box || $("#winTip")) return;
+  const safari = /Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Edg/.test(navigator.userAgent);
+  box.insertAdjacentHTML("beforebegin", `<div class="info" id="winTip" style="margin-bottom:16px">🪟 <strong>Dashboard als eigenes Programm statt Browser-Tab:</strong>
+  ${safari ? "In Safari oben im Menü <strong>Ablage → „Zum Dock hinzufügen …“</strong> wählen und auf <strong>Hinzufügen</strong> klicken."
+    : "Öffne <strong>http://127.0.0.1:8787</strong> einmal in <strong>Safari</strong> und wähle dort im Menü <strong>Ablage → „Zum Dock hinzufügen …“</strong>."}
+  Danach öffnet sich das Dashboard im eigenen Fenster mit eigenem Symbol im Dock, und „DJ Dashboard“ auf dem Schreibtisch öffnet automatisch dieses Fenster. <a href="#" id="winTipX">Ausblenden</a></div>`);
+  $("#winTipX").onclick = e => { e.preventDefault(); DB.settings.fensterTippAus = true; save(); $("#winTip").remove(); };
+}
+
 /* ---------- Updates von GitHub ---------- */
 async function updateCheck(force) {
   if (!force && window._upd && Date.now() - window._upd.t < 6 * 3600e3) return window._upd.r;
@@ -380,46 +396,64 @@ function paketWahl(ev) {
 function erstgespraech() { const e = newEvent({ quelle: "Telefon" }); e.verlauf = [{ datum: todayISO(), text: "Erstgespräch am Telefon" }]; DB.events.push(e); save(); go("#/event/" + e.id + "/vorgespraech"); }
 // f: [Pfad im Event, Frage, Feldart, Hinweis, nur für Typen]
 const LEITFADEN = [
-  { id: "rahmen", t: "1. Kennenlernen & Rahmen", f: [
+  { id: "rahmen", t: "1. Kennenlernen & Rahmen", intro: "Locker starten: gratulieren, kurz vorstellen (wer du bist, wie lange du auflegst), dann zuhören. Wer im ersten Gespräch mehr fragt als erzählt, wirkt kompetent.", f: [
     ["kunde.vorname", "Vorname"], ["kunde.nachname", "Nachname"], ["kunde.telefon", "Telefon / WhatsApp", "tel"], ["kunde.email", "E-Mail", "email"],
-    ["typ", "Was wird gefeiert?", "typ"], ["datum", "Datum", "date"], ["beginn", "Spielzeit von", "time"], ["ende", "Spielzeit bis", "time"], ["personen", "Wie viele Gäste?", "number"],
-    ["vorgespraech.gaeste", "Wer feiert mit? (Alter, Familie/Freunde, Tanzfreude)", "area"]] },
-  { id: "location", t: "2. Location & Technik", f: [
-    ["location", "Location"], ["locationAdresse", "Adresse der Location"],
-    ["vorgespraech.locKontakt", "Ansprechpartner der Location (Name, Telefon)"],
-    ["vorgespraech.aufbau", "Aufbau: ab wann Zugang? Treppen/Aufzug, Parken, Ladezone", "area"],
-    ["vorgespraech.platz", "Wo stehen DJ und Tanzfläche? Strom in der Nähe?", "area"],
-    ["vorgespraech.laerm", "Lautstärkebegrenzung, Sperrstunde, Außenbereich?"],
-    ["vorgespraech.nebel", "Nebel/Hazer erlaubt? Rauchmelder?", "text", "Wichtig für Moving Heads (Premium)"]] },
-  { id: "paket", t: "3. Paket & Extras", f: [
-    ["paket", "Welches Paket?", "paket"], ["leistungen.fotobox", "Fotobox dazu?", "fotobox", "DJ-Paket + Fotobox: Requisiten, Hintergründe und Drucklayout gratis"],
-    ["vorgespraech.farben", "Hochzeitsfarben für die Ambientebeleuchtung", "text", "Ambiente und Premium", ["Hochzeit"]],
-    ["vorgespraech.sekt", "Sektempfang: wo, wann, welche Musik?", "area", "Ambiente: Box zum Selbst-Abspielen per Handy · Premium: 2 Std. DJ-Musik inklusive", ["Hochzeit"]],
-    ["hochzeit.trauung", "Freie Trauung? (Ort, Uhrzeit, Musik zum Einzug/Auszug)", "area", "", ["Hochzeit"]],
-    ["vorgespraech.mikro", "Reden und Mikrofon: wer spricht, wann?", "area"],
+    ["vorgespraech.quelle", "Wie seid ihr auf mich gekommen?", "text", "", null, "Zeigt dir, welche Werbung wirkt. Bei Empfehlung: kurz nachfragen, wer es war, und dich später bedanken."],
+    ["typ", "Was wird gefeiert?", "typ"], ["datum", "Datum", "date", "", null, "Datum ganz früh klären und sagen, ob es frei ist. Beliebte Samstage sind schnell weg, das schafft ehrlich Verbindlichkeit."],
+    ["vorgespraech.vision", "Euer perfekter Abend: Was muss passieren, damit ihr am Ende sagt „genau so“?", "area", "", null, "Die wichtigste Frage. Die Antwort zeigt, was ihnen wirklich wichtig ist (volle Tanzfläche, entspannte Stimmung, bestimmte Momente). Greif sie später im Angebot und beim Paket wieder auf."],
+    ["beginn", "Spielzeit von", "time"], ["ende", "Spielzeit bis", "time", "", null, "Nach Sperrstunde der Location fragen. Erklären: Verlängerung vor oder nach der Spielzeit ist jederzeit möglich, 100 € pro Stunde."],
+    ["personen", "Wie viele Gäste?", "number", "", null, "Wichtig für Technik und Fläche: ab ca. 100 Gästen braucht es mehr Leistung und Licht für die Tanzfläche."],
+    ["vorgespraech.gaeste", "Wer feiert mit? (Alter, Familie/Freunde, Tanzfreude, Kinder)", "area", "", null, "Erklär, warum du fragst: Die Mischung der Gäste bestimmt die Musik. Ein guter DJ holt Oma und die Freunde gleichzeitig auf die Fläche."],
+    ["vorgespraech.sprachen", "Gäste aus anderen Ländern oder mit anderer Musikkultur?", "text", "", null, "Ein, zwei Songs aus der Heimat der Familie sorgen oft für die emotionalsten Momente des Abends."]] },
+  { id: "location", t: "2. Location & Technik", intro: "Hier zeigst du Erfahrung: Je mehr du über die Location weißt oder fragst, desto sicherer fühlen sich die beiden.", f: [
+    ["location", "Location", "text", "", null, "Kennst du die Location? Dann erzähl kurz davon (wo du aufbaust, was dort gut funktioniert). Das schafft sofort Vertrauen."], ["locationAdresse", "Adresse der Location"],
+    ["vorgespraech.locKontakt", "Ansprechpartner der Location (Name, Telefon)", "text", "", null, "Sag, dass du dich direkt mit der Location abstimmst. Das nimmt dem Paar Arbeit ab."],
+    ["vorgespraech.aufbau", "Aufbau: ab wann Zugang? Treppen/Aufzug, Parken, Ladezone", "area", "", null, "Du baust fertig auf, bevor die Gäste kommen. Unsichtbar und ohne Stress fürs Paar."],
+    ["vorgespraech.platz", "Wo stehen DJ und Tanzfläche? Strom in der Nähe?", "area", "", null, "Tipp fürs Paar: DJ und Tanzfläche nah zusammen und nicht hinter den Tischen, sonst bleibt die Fläche leer."],
+    ["vorgespraech.laerm", "Lautstärkebegrenzung, Sperrstunde, Außenbereich?", "text", "", null, "Bei Limitern hilft gute Technik: sauberer Klang statt lauter Klang. Ein Argument für Profi-Equipment."],
+    ["vorgespraech.nebel", "Nebel/Hazer erlaubt? Rauchmelder?", "text", "Wichtig für Moving Heads (Premium)", null, "Ohne Hazer sieht man die Lichtstrahlen kaum. Vorher klären, sonst gibt es Ärger mit der Brandmeldeanlage."],
+    ["vorgespraech.wetter", "Teile draußen? Plan B bei Regen?", "text", "", null, "Für Sektempfang oder Trauung draußen: Strom, Regenschutz für die Technik und Plan B klären."]] },
+  { id: "paket", t: "3. Paket & Extras", intro: "Erst nach Vision und Rahmen über Pakete sprechen. Dann kannst du das passende Paket mit ihren eigenen Wünschen begründen.", f: [
+    ["vorgespraech.budget", "Habt ihr euch schon einen Rahmen für DJ und Musik überlegt?", "text", "", null, "Offen und ohne Druck fragen. So kannst du gleich das passende Paket zeigen, statt am Ende über den Preis zu diskutieren."],
+    ["paket", "Welches Paket?", "paket", "", null, "Pakete von oben nach unten vorstellen (Premium zuerst), dann wirken Ambiente und Basis gut erreichbar. Immer erklären, was der Unterschied für ihren Abend bedeutet."],
+    ["leistungen.fotobox", "Fotobox dazu?", "fotobox", "DJ-Paket + Fotobox: Requisiten, Hintergründe und Drucklayout gratis", null, "Kombi-Vorteil aktiv ansprechen: Die Fotobox ist der Liebling der Gäste und die Bilder bleiben als Erinnerung."],
+    ["vorgespraech.farben", "Hochzeitsfarben für die Ambientebeleuchtung", "text", "Ambiente und Premium", ["Hochzeit"], "Raumlicht in ihren Farben verwandelt die Location komplett, vor allem abends. Auf Fotos sieht man den Unterschied sofort."],
+    ["vorgespraech.sekt", "Sektempfang: wo, wann, welche Musik?", "area", "Ambiente: Box zum Selbst-Abspielen per Handy · Premium: 2 Std. DJ-Musik inklusive", ["Hochzeit"], "Musik vom ersten Moment an sorgt für Stimmung, wenn die Gäste ankommen. Stille beim Empfang wirkt schnell steif."],
+    ["hochzeit.trauung", "Freie Trauung? (Ort, Uhrzeit, Musik zum Einzug/Auszug)", "area", "", ["Hochzeit"], "Bei freier Trauung vor Ort: Mikro für Redner, Einzugslied und Timing genau absprechen."],
+    ["vorgespraech.mikro", "Reden und Mikrofon: wer spricht, wann?", "area", "", null, "Funkmikro ist dabei. Tipp: Reden vor dem Hauptgang oder zwischen den Gängen, dann ist es abends auf der Tanzfläche ruhig vom Programm."],
     ["vorgespraech.verlaengerung", "Verlängerung möglich/gewünscht?", "text", "Jede weitere Stunde vor oder nach der Spielzeit: 100 €"]] },
-  { id: "ablauf", t: "4. Ablauf", f: [
-    ["hochzeit.ablauf", "Tagesablauf (Empfang, Essen, Reden, Torte, Spiele, Mitternachtssnack …)", "area"],
+  { id: "ablauf", t: "4. Ablauf", intro: "Den Tag einmal gemeinsam durchgehen. Hier merken die beiden, dass du mitdenkst und den Abend steuerst.", f: [
+    ["hochzeit.ablauf", "Tagesablauf (Empfang, Essen, Reden, Torte, Spiele, Mitternachtssnack …)", "area", "", null, "Erfahrung teilen: Die Party läuft am besten, wenn nach dem Essen direkt der Eröffnungstanz kommt und danach keine langen Pausen."],
     ["vorgespraech.einzug", "Einzug in den Saal: welches Lied?", "text", "", ["Hochzeit"]],
-    ["hochzeit.eroeffnungstanz", "Eröffnungstanz (Titel, Uhrzeit, Länge/Schnitt)", "text", "", ["Hochzeit"]],
-    ["vorgespraech.programm", "Spiele, Überraschungen, Programmpunkte der Gäste", "area"],
-    ["hochzeit.ansprechpartner", "Ansprechpartner am Tag (z. B. Trauzeuge) mit Telefon"]] },
-  { id: "musik", t: "5. Musik", f: [
-    ["vorgespraech.richtungen", "Musikrichtungen und Jahrzehnte", "area"], ["hochzeit.musikwuensche", "Lieblingssongs / Must-plays", "area"],
-    ["hochzeit.nogos", "No-Gos (Songs, Genres)", "area"], ["vorgespraech.essen", "Musik beim Essen (Stil, Lautstärke)"],
-    ["vorgespraech.gastwuensche", "Musikwünsche der Gäste annehmen?", "select:Ja|Nein|Nach Absprache"], ["vorgespraech.letzter", "Letzter Song des Abends"]] },
+    ["hochzeit.eroeffnungstanz", "Eröffnungstanz (Titel, Uhrzeit, Länge/Schnitt)", "text", "", ["Hochzeit"], "Anbieten, den Song zu kürzen oder in einen Partysong übergehen zu lassen. So kommen sofort alle auf die Tanzfläche."],
+    ["vorgespraech.programm", "Spiele, Überraschungen, Programmpunkte der Gäste", "area", "", null, "Programmpunkte der Gäste laufen über dich bzw. den Ansprechpartner, damit nichts den Abend ausbremst."],
+    ["hochzeit.ansprechpartner", "Ansprechpartner am Tag (z. B. Trauzeuge) mit Telefon", "text", "", null, "Das Paar soll am Tag nichts organisieren müssen. Alle Fragen gehen an diese Person."],
+    ["vorgespraech.dienstleister", "Fotograf, Videograf, Planer (Kontakte)", "area", "", null, "Du stimmst dich mit Fotograf und Videograf ab, damit beim Eröffnungstanz das Licht passt."]] },
+  { id: "musik", t: "5. Musik", intro: "Hier kannst du am meisten zeigen, dass du kein Playlist-Abspieler bist.", f: [
+    ["vorgespraech.richtungen", "Musikrichtungen und Jahrzehnte", "area", "", null, "Erklären: Wünsche sind die Richtung, auf der Tanzfläche reagierst du auf die Stimmung. Das ist der Unterschied zur Spotify-Playlist."],
+    ["hochzeit.musikwuensche", "Lieblingssongs / Must-plays", "area", "", null, "Lieber 10 bis 20 echte Herzenssongs als 200 Titel. Gerne als Playlist schicken lassen."],
+    ["hochzeit.nogos", "No-Gos (Songs, Genres)", "area", "", null, "No-Gos werden zu 100 % eingehalten, auch wenn Gäste danach fragen."],
+    ["vorgespraech.essen", "Musik beim Essen (Stil, Lautstärke)"],
+    ["vorgespraech.gastwuensche", "Musikwünsche der Gäste annehmen?", "select:Ja|Nein|Nach Absprache", "", null, "Viele Paare finden gut: Wünsche ja, aber nur, wenn sie zur Stimmung passen."],
+    ["vorgespraech.letzter", "Letzter Song des Abends", "text", "", null, "Ein fester letzter Song ist ein schönes Ritual zum Abschluss."]] },
   { id: "orga", t: "6. Organisatorisches", f: [
-    ["vorgespraech.verpflegung", "Verpflegung für den DJ (wann, wo?)"], ["vorgespraech.dienstleister", "Fotograf, Videograf, Planer (Kontakte)", "area"],
+    ["vorgespraech.verpflegung", "Verpflegung für den DJ (wann, wo?)", "text", "", null, "Am besten zeitgleich mit den Gästen essen, dann bist du danach sofort wieder an der Musik."],
     ["vorgespraech.fotos", "Darf ich Fotos/Videos für Website und Instagram nutzen?", "select:Ja|Nein|Nur ohne erkennbare Gesichter"],
     ["vorgespraech.dresscode", "Dresscode für den DJ?"], ["kunde.strasse", "Rechnungsadresse: Straße"], ["kunde.plz", "PLZ"], ["kunde.ort", "Ort"],
-    ["vorgespraech.zahlung", "Anzahlung, Storno und Ablauf erklärt", "check"]] }
+    ["vorgespraech.zahlung", "Anzahlung, Storno und Ablauf erklärt", "check", "", null, "Kurz und offen erklären: 30 % Anzahlung sichern den Termin, Rest 7 Tage vorher. Klare Regeln schaffen Vertrauen."]] },
+  { id: "abschluss", t: "7. Abschluss & nächster Schritt", intro: "Kein Gespräch ohne nächsten Schritt. Freundlich, aber konkret.", f: [
+    ["vorgespraech.offeneFragen", "Habt ihr noch Fragen an mich?", "area", "", null, "Zum Schluss Raum für ihre Fragen lassen. Unsicherheiten jetzt klären, nicht per E-Mail."],
+    ["vorgespraech.andere", "Habt ihr noch andere DJs angefragt?", "text", "", null, "Ohne Druck fragen. Dann kannst du ganz konkret sagen, was dich unterscheidet (siehe Argumente)."],
+    ["vorgespraech.entscheidung", "Bis wann möchtet ihr euch entscheiden?", "date", "", null, "Anbieten, den Termin bis dahin unverbindlich freizuhalten."],
+    ["vorgespraech.angebotPer", "Angebot schicken per", "select:E-Mail|WhatsApp|Beides", "", null, "Angebot am besten noch am selben Tag schicken, solange das Gespräch frisch ist."],
+    ["vorgespraech.nachfassen", "Nachfassen am", "date", "", null, "Kurz melden, wenn bis dahin keine Antwort kommt. Das ist Service, kein Drängeln."]] }
 ];
-function leitfadenFeld(ev, [p, l, typ = "text", hint = ""]) {
-  const h = hint ? `<div class="small muted" style="margin-top:2px">${esc(hint)}</div>` : "";
+function leitfadenFeld(ev, [p, l, typ = "text", hint = "", , tipp = ""]) {
+  const h = (hint ? `<div class="small muted" style="margin-top:2px">${esc(hint)}</div>` : "") + (tipp ? `<div class="vg-tipp">💬 ${esc(tipp)}</div>` : "");
   if (typ === "area") return `<div><label>${esc(l)}</label><textarea data-p="${p}" rows="2"></textarea>${h}</div>`;
   if (typ === "check") return `<label class="check"><input type="checkbox" data-p="${p}"> ${esc(l)}</label>${h}`;
-  if (typ === "paket") return `<div>${paketWahl(ev)}</div>`;
-  if (typ === "typ") return `<div><label>${esc(l)}</label><select data-p="typ">${TYPEN.map(x => `<option>${x}</option>`).join("")}</select></div>`;
+  if (typ === "paket") return `<div>${paketWahl(ev)}${h}</div>`;
+  if (typ === "typ") return `<div><label>${esc(l)}</label><select data-p="typ">${TYPEN.map(x => `<option>${x}</option>`).join("")}</select>${h}</div>`;
   if (typ === "fotobox") return `<div><label>${esc(l)}</label><select data-p="${p}">${Object.entries(FOTOBOX).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>${h}</div>`;
   if (typ.startsWith("select:")) return `<div><label>${esc(l)}</label><select data-p="${p}"><option value="">–</option>${typ.slice(7).split("|").map(o => `<option>${esc(o)}</option>`).join("")}</select>${h}</div>`;
   return `<div><label>${esc(l)}</label><input data-p="${p}" type="${typ}">${h}</div>`;
@@ -436,11 +470,11 @@ function tabVorgespraech(ev, el) {
   const fertig = secs.filter(s => ev.vorgespraech.done[s.id]).length;
   el.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="head"><div><h2 style="margin:0">Leitfaden fürs Vorgespräch</h2>
   <p class="small muted" style="margin:4px 0 0">Einfach von oben nach unten durchgehen. Alles wird sofort gespeichert und fließt automatisch in Angebot, Vertrag und Ablaufplan.</p></div>
-  <div class="row"><button class="btn small" id="vgPrint">🖨 Ablaufplan drucken</button><button class="btn small primary" id="vgDone">${ev.vorgespraech.datum ? `✓ Geführt am ${fmtDate(ev.vorgespraech.datum)}` : "Vorgespräch abgeschlossen"}</button></div></div>
+  <div class="row"><label class="check small" style="margin:0"><input type="checkbox" id="vgTipps"${DB.settings.leitfadenTipps === false ? "" : " checked"}> Gesprächstipps zeigen</label><button class="btn small" id="vgPrint">🖨 Ablaufplan drucken</button><button class="btn small primary" id="vgDone">${ev.vorgespraech.datum ? `✓ Geführt am ${fmtDate(ev.vorgespraech.datum)}` : "Vorgespräch abgeschlossen"}</button></div></div>
   <div style="height:6px;background:var(--line,#eee);border-radius:4px;margin-top:10px"><div style="height:6px;width:${Math.round(fertig / secs.length * 100)}%;background:var(--accent);border-radius:4px"></div></div>
   <div class="small muted" style="margin-top:4px">${fertig} von ${secs.length} Themen besprochen</div></div>
   <div class="grid g2">${secs.map(s => `<div class="card${ev.vorgespraech.done[s.id] ? " vg-done" : ""}"><div class="head"><h2 style="margin:0">${esc(s.t)}</h2><label class="check small" style="margin:0"><input type="checkbox" data-p="vorgespraech.done.${s.id}"> besprochen</label></div>
-  ${stuetzen(s.id)}${s.f.map(f => leitfadenFeld(ev, f)).join("")}</div>`).join("")}</div>`;
+  ${s.intro ? `<p class="small" style="margin:6px 0 8px;color:var(--muted)">${esc(s.intro)}</p>` : ""}${stuetzen(s.id)}${s.f.map(f => leitfadenFeld(ev, f)).join("")}</div>`).join("")}</div>`;
   bindFields(el, ev, f => {
     const p = f.dataset.p;
     if (p === "paket" || p === "typ" || p.startsWith("leistungen.")) { syncLeistungen(ev); if (p === "typ") return eventPage(ev.id, "vorgespraech"); tabVorgespraech(ev, el); }
@@ -450,6 +484,8 @@ function tabVorgespraech(ev, el) {
     if (!ev.vorgespraech.datum) { ev.vorgespraech.datum = todayISO(); ev.verlauf.push({ datum: todayISO(), text: "Vorgespräch geführt" }); save(); toast("Vorgespräch gespeichert"); }
     eventPage(ev.id, "vorgespraech");
   };
+  el.classList.toggle("no-tipps", DB.settings.leitfadenTipps === false);
+  $("#vgTipps").onchange = e => { DB.settings.leitfadenTipps = e.target.checked; save(); el.classList.toggle("no-tipps", !e.target.checked); };
   $("#vgPrint").onclick = () => printDoc(ablaufplanHTML(ev), `Ablaufplan ${kundeName(ev)}`);
 }
 function ablaufplanHTML(ev) {

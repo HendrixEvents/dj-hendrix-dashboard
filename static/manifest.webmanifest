@@ -1,0 +1,21 @@
+{
+ "name": "DJ Hendrix Büro",
+ "short_name": "DJ Büro",
+ "start_url": "/",
+ "scope": "/",
+ "display": "standalone",
+ "background_color": "#f6f7fb",
+ "theme_color": "#ffffff",
+ "icons": [
+  {
+   "src": "/assets/app-icon.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  },
+  {
+   "src": "/assets/apple-touch-icon.png",
+   "sizes": "180x180",
+   "type": "image/png"
+  }
+ ]
+}

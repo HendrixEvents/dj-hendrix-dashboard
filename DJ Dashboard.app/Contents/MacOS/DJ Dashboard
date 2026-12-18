@@ -21,8 +21,20 @@ if ! up; then
   fi
   for i in $(seq 1 30); do up && break; sleep 0.5; done
 fi
+# Gibt es eine Safari-Web-App fürs Dashboard (Safari → Ablage → Zum Dock hinzufügen)? Dann die öffnen,
+# sonst den Standardbrowser.
+webapp() {
+  [ -d "$HOME/Applications/DJ Büro.app" ] && { echo "$HOME/Applications/DJ Büro.app"; return 0; }
+  for A in "$HOME/Applications/"*.app; do
+    [ -d "$A" ] || continue
+    case "$A" in *"/DJ Dashboard.app") continue ;; esac
+    grep -rlqs --include="*.plist" -e "127.0.0.1:8787" -e "localhost:8787" "$A/Contents" && { echo "$A"; return 0; }
+  done
+  return 1
+}
 if up; then
-  open "$URL"
+  WA="$(webapp)"
+  if [ -n "$WA" ]; then open "$WA"; else open "$URL"; fi
 else
   osascript -e 'display alert "DJ Dashboard startet nicht" message "Bitte einmal „Autostart einrichten.command“ im Programmordner doppelklicken. Protokoll: ~/Library/Logs/dj-hendrix-dashboard.log"' >/dev/null
 fi

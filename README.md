@@ -14,7 +14,7 @@ Lokale Büro-Oberfläche für DJ Hendrix: Anfragen, Veranstaltungen, Hochzeitsde
 4. Falls nach Python bzw. Entwicklerwerkzeugen gefragt wird: installieren lassen (kostenlos von Apple).
 5. Ein Terminal-Fenster zeigt `DJ Hendrix Dashboard läuft: http://127.0.0.1:8787/` und der Browser öffnet sich. **Das Terminal-Fenster offen lassen**, solange du arbeitest. Öffnet sich der Browser nicht, gib `http://127.0.0.1:8787` in Safari ein.
 
-Tipp: In Safari über **Ablage → Zum Dock hinzufügen** wird das Dashboard eine eigene App im Dock.
+**Eigenes Fenster statt Browser-Tab:** Dashboard einmal in Safari öffnen und **Ablage → „Zum Dock hinzufügen …“** wählen (Name „DJ Büro“ so lassen). Danach läuft es als eigenes Programm mit Symbol im Dock, und „DJ Dashboard“ auf dem Schreibtisch öffnet automatisch dieses Fenster.
 
 ## Autostart (empfohlen)
 
@@ -79,7 +79,7 @@ Die App richtet die KI selbst ein: Beim Start wird die Ollama-App gestartet und,
 
 Unter Einstellungen → Preisliste stehen drei DJ-Pakete (Basis ab 1.200 €, Ambiente ab 1.500 €, Premium ab 1.900 €) mit ihren Inhalten. Die Inhalte erscheinen im Angebot und im Vertrag. Wer ein Paket und die Fotobox bucht, bekommt Requisiten, Hintergründe und Drucklayout automatisch gratis (Kombi-Vorteil). Verlängerung: 100 € je Stunde vor oder nach der Spielzeit.
 
-**📞 Erstgespräch** (Übersicht) legt eine neue Anfrage an und öffnet den Leitfaden mit allen Fragen zum Abhaken. Jede Antwort wird sofort gespeichert und fließt in Angebot, Vertrag („Absprachen aus dem Vorgespräch“) und den druckbaren Ablaufplan. Den Leitfaden gibt es bei jeder Anfrage im Reiter „Vorgespräch“. Bei jedem Thema stehen „💡 Argumente, warum sich ein Profi lohnt“ (Ausfallsicherheit, DJ-Netzwerk, Erfahrung …), änderbar unter Einstellungen → Argumente fürs Gespräch.
+**📞 Erstgespräch** (Übersicht) legt eine neue Anfrage an und öffnet den Leitfaden mit allen Fragen zum Abhaken. Jede Antwort wird sofort gespeichert und fließt in Angebot, Vertrag („Absprachen aus dem Vorgespräch“) und den druckbaren Ablaufplan. Den Leitfaden gibt es bei jeder Anfrage im Reiter „Vorgespräch“. Zu jeder Frage steht ein 💬 Gesprächstipp (warum die Frage wichtig ist, was du erzählen kannst); die Tipps lassen sich oben ausblenden. Thema 7 endet mit dem nächsten Schritt; ein „Nachfassen am“-Datum erscheint auf der Übersicht unter „Zu erledigen“. Bei jedem Thema stehen „💡 Argumente, warum sich ein Profi lohnt“ (Ausfallsicherheit, DJ-Netzwerk, Erfahrung …), änderbar unter Einstellungen → Argumente fürs Gespräch.
 
 ## Anfragen vom Website-Formular
 
