@@ -3,7 +3,7 @@
 window.DEFAULTS = {
   version: 1,
   vertragVersion: 4,
-  katalogVersion: 2,
+  katalogVersion: 3,
   settings: {
     firma: {
       name: "DJ Hendrix", inhaber: "", strasse: "Hoffmann-von-Fallersleben-Straße 4b",
@@ -16,21 +16,21 @@ window.DEFAULTS = {
     anzahlungFaelligTage: 14,
     restFaelligTageVorher: 7,
     angebotGueltigTage: 14,
-    verlaengerung: "100 € pro Stunde",
+    verlaengerung: "90 € pro Stunde",
     ollamaModel: "",
     mailIntervallTage: 3,
     anfrageAbsender: "anfrage@hendrix-dj.de",
     mailQuelle: "apple",
     argumente: {"rahmen": ["Über 12 Jahre Erfahrung als DJ", "Ich bin selbst euer DJ: keine Agentur, die irgendwen schickt, ihr kennt mich vom ersten Gespräch an", "Persönliches Vorgespräch und Planung sind im Preis enthalten"], "location": ["Ich war schon in vielen Locations der Region und kenne Abläufe, Technik und Ansprechpartner", "Strom, Aufbau und Lautstärke kläre ich direkt mit der Location, ihr müsst euch um nichts kümmern", "Professionelle Technik, sauber und dezent aufgebaut, passend zur Deko"], "paket": ["Ausfallsicherheit: Ersatztechnik ist immer dabei", "Großes DJ-Netzwerk: Falls ich krank werde, springt ein Kollege ein, ihr steht nie ohne DJ da", "Professionelle Technik statt Party-Box: klarer Sound, auch bei Reden über Funkmikro", "Hinter dem Abend stecken viele Stunden: Vorgespräch, Planung, Musikvorbereitung, Anfahrt, Auf- und Abbau", "Die Musik entscheidet, ob die Tanzfläche voll ist, daran erinnern sich die Gäste am längsten", "Klare Pakete und ein schriftlicher Vertrag: ihr wisst vorher genau, was ihr bekommt"], "ablauf": ["Ich behalte den Zeitplan im Blick und stimme mich mit Location, Fotograf und Trauzeugen ab", "Besondere Momente (Einzug, Eröffnungstanz, Torte) bereite ich mit euch vor, damit sie sitzen"], "musik": ["Ich lese die Stimmung und passe die Musik spontan an, statt eine feste Playlist abzuspielen", "Eure Wünsche und No-Gos werden ernst genommen", "Musik für alle Generationen, damit Oma und Freunde gleichermaßen tanzen"], "orga": ["Mit dem Vertrag und der Anzahlung ist euer Termin fest für euch reserviert", "Schnelle Antworten und ein fester Ansprechpartner bis zum großen Tag"]},
     katalog: [
-      { id: "paket-basis", name: "DJ-Paket Basis", preis: 1200, inhalt: ["Spielzeit 18 bis 1 Uhr", "Professionelle Tonanlage mit Funkmikrofon", "Licht für die Tanzfläche (LED-Bars)", "Hintergrundmusik beim Essen", "Persönliches Vorgespräch mit Musikwünschen und Ablaufplanung", "Auf- und Abbau, Anfahrt"] },
+      { id: "paket-basis", name: "DJ-Paket Basis", preis: 1250, inhalt: ["Spielzeit 18 bis 2 Uhr", "Professionelle Tonanlage mit Funkmikrofon", "Licht für die Tanzfläche (LED-Bars)", "Hintergrundmusik beim Essen", "Persönliches Vorgespräch mit Musikwünschen und Ablaufplanung", "Auf- und Abbau, Anfahrt"] },
       { id: "paket-ambiente", name: "DJ-Paket Ambiente", preis: 1500, inhalt: ["Alles aus dem Paket Basis", "Raumbeleuchtung in euren Hochzeitsfarben (Ambientebeleuchtung)", "Eigene Box für den Sektempfang: ihr verbindet euer Handy und spielt eure Musik ab", "Zweites Funkmikrofon für Reden"] },
       { id: "paket-premium", name: "DJ-Paket Premium", preis: 1900, inhalt: ["Alles aus dem Paket Ambiente", "2 Stunden DJ-Musik beim Sektempfang inklusive", "Bewegte Lichteffekte wie im Club (Moving Heads)", "LED-Tubes als Bühnenbild und Eyecatcher"] },
       { id: "dj-hochzeit", name: "DJ-Paket Hochzeit (inkl. Ton- und Lichttechnik)", preis: null },
       { id: "dj-privat", name: "DJ-Paket Geburtstag / Privatfeier (inkl. Ton- und Lichttechnik)", preis: null },
       { id: "dj-firma", name: "DJ-Paket Firmenfeier (inkl. Ton- und Lichttechnik)", preis: null },
       { id: "trauung", name: "Beschallung freie Trauung / Sektempfang", preis: null },
-      { id: "verlaengerung", name: "Verlängerungsstunde (vor oder nach der Spielzeit)", preis: 100 },
+      { id: "verlaengerung", name: "Verlängerungsstunde (vor oder nach der Spielzeit)", preis: 90 },
       { id: "anfahrt", name: "Anfahrt (Pauschale)", preis: null },
       { id: "fb-digital", name: "Fotobox mit digitalen Bildern", preis: 200 },
       { id: "fb-druck", name: "Fotobox mit 300 Ausdrucken vor Ort", preis: 250 },

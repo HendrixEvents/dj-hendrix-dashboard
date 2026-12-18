@@ -22,15 +22,22 @@ async function load() {
   data.vorlagen = { ...structuredClone(d.vorlagen), ...(data.vorlagen || {}) };
   data.events ||= []; data.counters ||= {};
   for (const e of data.events) if (e.vertrag && e.vertrag.manuell === undefined) { e.vertrag.manuell = false; e.vertrag.text = ""; }
-  if ((data.katalogVersion || 1) < (d.katalogVersion || 1)) { // DJ-Pakete und Fotobox-Kombi-Vorteil ergänzen
+  if ((data.katalogVersion || 1) < 2) { // DJ-Pakete und Fotobox-Kombi-Vorteil ergänzen
     const fehlt = d.settings.katalog.filter(k => k.id.startsWith("paket-") && !data.settings.katalog.some(x => x.id === k.id));
     data.settings.katalog = [...structuredClone(fehlt), ...data.settings.katalog];
     const fb = (data.vorlagen.whatsapp || []).find(w => w.name === "Fotobox-Anfrage");
     const fbNeu = d.vorlagen.whatsapp.find(w => w.name === "Fotobox-Anfrage");
     if (fb && fbNeu && !fb.text.includes("🎁")) fb.text = fbNeu.text;
-    const vl = data.settings.katalog.find(k => k.id === "verlaengerung"); if (vl && (vl.preis == null || vl.preis === 90)) { vl.preis = 100; vl.name = "Verlängerungsstunde (vor oder nach der Spielzeit)"; }
+    const vl = data.settings.katalog.find(k => k.id === "verlaengerung"); if (vl && (vl.preis == null || vl.preis === 90)) { vl.preis = 90; vl.name = "Verlängerungsstunde (vor oder nach der Spielzeit)"; }
     if (!data.settings.verlaengerung || ["nach Absprache", "90 € pro Stunde"].includes(data.settings.verlaengerung)) data.settings.verlaengerung = d.settings.verlaengerung;
-    data.katalogVersion = d.katalogVersion;
+    data.katalogVersion = 2;
+  }
+  if ((data.katalogVersion || 1) < 3) { // nach dem ersten Erstgespräch: Basis 18–2 Uhr ab 1.250 €, Verlängerung 90 €
+    const b = data.settings.katalog.find(k => k.id === "paket-basis");
+    if (b) { if (b.preis === 1200) b.preis = 1250; b.inhalt = (b.inhalt || []).map(x => x === "Spielzeit 18 bis 1 Uhr" ? "Spielzeit 18 bis 2 Uhr" : x); }
+    const vl = data.settings.katalog.find(k => k.id === "verlaengerung"); if (vl && (vl.preis == null || vl.preis === 100)) vl.preis = 90;
+    if (["100 € pro Stunde", "nach Absprache", ""].includes(data.settings.verlaengerung || "")) data.settings.verlaengerung = "90 € pro Stunde";
+    data.katalogVersion = 3;
   }
   if ((data.vertragVersion || 1) < d.vertragVersion) { // neuer Mustervertrag, alter bleibt als Sicherung
     if (data.vorlagen.vertrag && data.vorlagen.vertrag !== d.vorlagen.vertrag) data.vorlagen.vertragAlt = data.vorlagen.vertrag;
@@ -145,7 +152,8 @@ function absprachen(ev) {
   const v = ev?.vorgespraech || {};
   return [["farben", "Farben der Ambientebeleuchtung"], ["sekt", "Sektempfang"], ["mikro", "Reden und Mikrofon"], ["laerm", "Lautstärke und Sperrzeit"],
     ["nebel", "Nebel/Hazer"], ["verpflegung", "Verpflegung DJ"], ["fotos", "Fotos/Videos für Website und Social Media"]]
-    .filter(([k]) => String(v[k] || "").trim()).map(([k, l]) => `${l}: ${String(v[k]).trim().replace(/\n+/g, "; ")}`);
+    .filter(([k]) => String(v[k] || "").trim()).map(([k, l]) => `${l}: ${String(v[k]).trim().replace(/\n+/g, "; ")}`)
+    .concat(v.sektJa === "Ja" && !String(v.sekt || "").trim() ? [`Sektempfang: ja${v.sektZeit ? ", ab " + v.sektZeit + " Uhr" : ""}`] : []);
 }
 function fill(tpl, ev) {
   const v = vars(ev);
@@ -416,7 +424,7 @@ const LEITFADEN = [
     ["vorgespraech.quelle", "Wie seid ihr auf mich gekommen?", "text", "", null, "Zeigt dir, welche Werbung wirkt. Bei Empfehlung: kurz nachfragen, wer es war, und dich später bedanken."],
     ["typ", "Was wird gefeiert?", "typ"], ["hochzeit.partner1", "Partner/in 1", "text", "", ["Hochzeit"]], ["hochzeit.partner2", "Partner/in 2", "text", "", ["Hochzeit"]], ["datum", "Datum", "date", "", null, "Datum ganz früh klären und sagen, ob es frei ist. Beliebte Samstage sind schnell weg, das schafft ehrlich Verbindlichkeit."],
     ["vorgespraech.vision", "Euer perfekter Abend: Was muss passieren, damit ihr am Ende sagt „genau so“?", "area", "", null, "Die wichtigste Frage. Die Antwort zeigt, was ihnen wirklich wichtig ist (volle Tanzfläche, entspannte Stimmung, bestimmte Momente). Greif sie später im Angebot und beim Paket wieder auf."],
-    ["beginn", "Spielzeit von", "time"], ["ende", "Spielzeit bis", "time", "", null, "Nach Sperrstunde der Location fragen. Erklären: Verlängerung vor oder nach der Spielzeit ist jederzeit möglich, 100 € pro Stunde."],
+    ["beginn", "Spielzeit von", "time"], ["ende", "Spielzeit bis", "time", "", null, "Nach Sperrstunde der Location fragen. Erklären: Verlängerung vor oder nach der Spielzeit ist jederzeit möglich, 90 € pro Stunde."],
     ["personen", "Wie viele Gäste?", "number", "", null, "Wichtig für Technik und Fläche: ab ca. 100 Gästen braucht es mehr Leistung und Licht für die Tanzfläche."],
     ["vorgespraech.gaeste", "Wer feiert mit? (Alter, Familie/Freunde, Tanzfreude, Kinder)", "area", "", null, "Erklär, warum du fragst: Die Mischung der Gäste bestimmt die Musik. Ein guter DJ holt Oma und die Freunde gleichzeitig auf die Fläche."],
     ["vorgespraech.sprachen", "Gäste aus anderen Ländern oder mit anderer Musikkultur?", "text", "", null, "Ein, zwei Songs aus der Heimat der Familie sorgen oft für die emotionalsten Momente des Abends."]] },
@@ -436,7 +444,7 @@ const LEITFADEN = [
     ["vorgespraech.sekt", "Sektempfang: wo, wann, welche Musik?", "area", "Ambiente: Box zum Selbst-Abspielen per Handy · Premium: 2 Std. DJ-Musik inklusive", ["Hochzeit"], "Musik vom ersten Moment an sorgt für Stimmung, wenn die Gäste ankommen. Stille beim Empfang wirkt schnell steif."],
     ["hochzeit.trauung", "Freie Trauung? (Ort, Uhrzeit, Musik zum Einzug/Auszug)", "area", "", ["Hochzeit"], "Bei freier Trauung vor Ort: Mikro für Redner, Einzugslied und Timing genau absprechen."],
     ["vorgespraech.mikro", "Reden und Mikrofon: wer spricht, wann?", "area", "", null, "Funkmikro ist dabei. Tipp: Reden vor dem Hauptgang oder zwischen den Gängen, dann ist es abends auf der Tanzfläche ruhig vom Programm."],
-    ["vorgespraech.verlaengerung", "Verlängerung möglich/gewünscht?", "text", "Jede weitere Stunde vor oder nach der Spielzeit: 100 €"]] },
+    ["vorgespraech.verlaengerung", "Verlängerung möglich/gewünscht?", "text", "Jede weitere Stunde vor oder nach der Spielzeit: 90 €"]] },
   { id: "ablauf", t: "4. Ablauf", intro: "Den Tag einmal gemeinsam durchgehen. Hier merken die beiden, dass du mitdenkst und den Abend steuerst.", f: [
     ["hochzeit.ablauf", "Tagesablauf (Empfang, Essen, Reden, Torte, Spiele, Mitternachtssnack …)", "area", "", null, "Erfahrung teilen: Die Party läuft am besten, wenn nach dem Essen direkt der Eröffnungstanz kommt und danach keine langen Pausen."],
     ["vorgespraech.einzug", "Einzug in den Saal: welches Lied?", "text", "", ["Hochzeit"]],
@@ -479,17 +487,28 @@ function stuetzen(id) {
   return `<details class="tip"${id === "paket" ? " open" : ""}><summary>💡 Argumente, warum sich ein Profi lohnt</summary><ul>${a.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>`;
 }
 const leitfadenFuer = ev => LEITFADEN.map(s => ({ ...s, f: s.f.filter(f => !f[4] || f[4].includes(ev.typ)) }));
+// Das Wichtigste fürs Erstgespräch auf einen Blick; alles andere ist optional
+const KURZ = [
+  ["kunde.vorname", "Vorname"], ["kunde.nachname", "Nachname"], ["kunde.telefon", "Telefon / WhatsApp", "tel"], ["kunde.email", "E-Mail", "email"],
+  ["typ", "Anlass", "typ"], ["datum", "Datum", "date"], ["location", "Location"], ["personen", "Gäste (ca.)", "number"],
+  ["beginn", "DJ-Start (Spielzeit von)", "time"], ["ende", "Spielzeit bis", "time", "Jede Stunde vor oder nach der Spielzeit: 90 €"],
+  ["vorgespraech.sektJa", "Sektempfang?", "select:Ja|Nein|Noch offen"], ["vorgespraech.sektZeit", "Sektempfang ab", "time"],
+  ["paket", "Paket", "paket"], ["leistungen.fotobox", "Fotobox", "fotobox", "DJ-Paket + Fotobox: Requisiten, Hintergründe und Drucklayout gratis"],
+  ["vorgespraech.richtungen", "Musikrichtung", "area"]
+];
 function tabVorgespraech(ev, el) {
   ev.vorgespraech ||= {}; ev.vorgespraech.done ||= {};
   const secs = leitfadenFuer(ev);
   const fertig = secs.filter(s => ev.vorgespraech.done[s.id]).length;
   el.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="head"><div><h2 style="margin:0">Leitfaden fürs Vorgespräch</h2>
-  <p class="small muted" style="margin:4px 0 0">Einfach von oben nach unten durchgehen. Alles wird sofort gespeichert und fließt automatisch in Angebot, Vertrag und Ablaufplan.</p></div>
+  <p class="small muted" style="margin:4px 0 0">Fürs Telefonat reicht „Das Wichtigste“. Weitere Fragen sind unten optional. Alles wird sofort gespeichert und fließt automatisch in Angebot, Vertrag und Kalender.</p></div>
   <div class="row"><label class="check small" style="margin:0"><input type="checkbox" id="vgTipps"${DB.settings.leitfadenTipps === false ? "" : " checked"}> Gesprächstipps zeigen</label><button class="btn small" id="vgPrint">🖨 Ablaufplan drucken</button><button class="btn small primary" id="vgDone">${ev.vorgespraech.datum ? `✓ Geführt am ${fmtDate(ev.vorgespraech.datum)}` : "Vorgespräch abgeschlossen"}</button></div></div>
   <div style="height:6px;background:var(--line,#eee);border-radius:4px;margin-top:10px"><div style="height:6px;width:${Math.round(fertig / secs.length * 100)}%;background:var(--accent);border-radius:4px"></div></div>
-  <div class="small muted" style="margin-top:4px">${fertig} von ${secs.length} Themen besprochen</div></div>
+  <div class="small muted" style="margin-top:4px">${fertig} von ${secs.length} weiteren Themen besprochen</div></div>
+  <div class="card" style="margin-bottom:16px"><h2 style="margin-top:0">Das Wichtigste</h2><div class="kurz">${KURZ.map(f => leitfadenFeld(ev, f)).join("")}</div>${stuetzen("paket")}</div>
+  <details id="vgMehr"${DB.settings.leitfadenMehr ? " open" : ""}><summary style="cursor:pointer;margin:0 0 12px"><strong>Weitere Fragen (optional)</strong> <span class="small muted">für ein ausführliches Vorgespräch, z. B. kurz vor der Hochzeit</span></summary>
   <div class="grid g2">${secs.map(s => `<div class="card${ev.vorgespraech.done[s.id] ? " vg-done" : ""}"><div class="head"><h2 style="margin:0">${esc(s.t)}</h2><label class="check small" style="margin:0"><input type="checkbox" data-p="vorgespraech.done.${s.id}"> besprochen</label></div>
-  ${s.intro ? `<p class="small" style="margin:6px 0 8px;color:var(--muted)">${esc(s.intro)}</p>` : ""}${stuetzen(s.id)}${s.f.map(f => leitfadenFeld(ev, f)).join("")}</div>`).join("")}</div>`;
+  ${s.intro ? `<p class="small" style="margin:6px 0 8px;color:var(--muted)">${esc(s.intro)}</p>` : ""}${stuetzen(s.id)}${s.f.map(f => leitfadenFeld(ev, f)).join("")}</div>`).join("")}</div></details>`;
   bindFields(el, ev, f => {
     const p = f.dataset.p;
     if (p === "paket" || p === "typ" || p.startsWith("leistungen.")) { syncLeistungen(ev); if (p === "typ") return eventPage(ev.id, "vorgespraech"); tabVorgespraech(ev, el); }
@@ -500,6 +519,7 @@ function tabVorgespraech(ev, el) {
     eventPage(ev.id, "vorgespraech");
   };
   el.classList.toggle("no-tipps", DB.settings.leitfadenTipps === false);
+  $("#vgMehr").ontoggle = e => { DB.settings.leitfadenMehr = e.target.open; save(); };
   $("#vgTipps").onchange = e => { DB.settings.leitfadenTipps = e.target.checked; save(); el.classList.toggle("no-tipps", !e.target.checked); };
   $("#vgPrint").onclick = () => printDoc(ablaufplanHTML(ev), `Ablaufplan ${kundeName(ev)}`);
 }
