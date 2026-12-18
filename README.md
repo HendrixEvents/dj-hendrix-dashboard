@@ -23,15 +23,27 @@ Neue ZIP herunterladen, entpacken und den alten App-Ordner ersetzen. Deine Daten
 ## Was die App kann
 
 - **Übersicht:** neue Anfragen, offene Angebote, Verträge, offene Zahlungen, nächste Termine und eine To-do-Liste.
-- **Anfragen & Events:** Kunde, Ort, Zeit, Gäste, Besonderheiten, Leistungen (DJ, Licht/Ton, Fotobox), Notizen, Verlauf. Bei Hochzeiten ein eigener Reiter für Brautpaar, Trauung, Ablauf, Eröffnungstanz, Musikwünsche, No-Gos.
-- **✨ E-Mail-Anfrage einfügen:** Anfrage aus dem Postfach hineinkopieren. Die lokale KI (Ollama) liest Name, Datum, Ort usw. aus und legt alles an.
-- **Angebote:** Positionen kommen automatisch aus deiner Preisliste, Nummern wie `AN-2026-001`, PDF über die Druckansicht, E-Mail mit fertigem Text.
-- **Verträge:** aus deinem Mustervertrag mit allen Kundendaten befüllt. Für einzelne Kunden anpassbar, PDF und E-Mail per Klick.
-- **WhatsApp & E-Mail:** fertige Texte im Du-Ton, Knopf „In WhatsApp öffnen“ mit vorausgefülltem Text, eigene Nachrichten per lokaler KI.
+- **Postfach (Hotmail):** Mails der letzten Wochen oder Monate abrufen, mit **✨ Alle mit KI prüfen** werden Anfragen erkannt und automatisch als Anfrage angelegt, auch rückwirkend.
+- **Anfragen & Events:** Kunde, Ort, Zeit, Gäste, Besonderheiten, Leistungen, Notizen, Verlauf, eigener Reiter für Hochzeiten. Oben zeigt **„Nächster Schritt“** immer, was als Nächstes zu tun ist, mit einem Knopf direkt dorthin.
+- **✨ E-Mail-Anfrage einfügen:** Text einer Anfrage hineinkopieren, die lokale KI legt alles an.
+- **Persönliche Antwort:** Zu jeder Anfrage schreibt die KI automatisch eine Antwort mit Namen, Datum und Details, fertig für WhatsApp oder E-Mail.
+- **Angebote per Klick:** Leistungen als Bausteine antippen, Preise kommen aus deiner Preisliste. Änderst du in den Details z. B. die Fotobox, passt sich das Angebot an.
+- **Verträge automatisch:** Der Vertrag füllt sich immer aktuell aus Mustervertrag, Kundendaten und Angebot. Änderungen nur für einen Kunden sind möglich.
+- **WhatsApp:** fertige Vorlagen im Du-Ton mit Namen und Datum, Knopf „In WhatsApp öffnen“ mit vorausgefülltem Text.
+- **Rechnungen über WISO MeinBüro:** ein Klick legt Kunde und Rechnung als Entwurf in MeinBüro an. „Zahlungsstatus aus MeinBüro holen“ markiert bezahlte Rechnungen.
 - **Kalender:** Monatsansicht und Abo für **Apple Kalender** (Ablage → Neues Kalenderabonnement → `http://127.0.0.1:8787/calendar.ics`).
 - **Fotobox:** eigene Liste, auch für Einzelvermietungen.
-- **Zahlung & Rechnung:** Anzahlung/Rest verfolgen, Rechnungsdaten zum Einfügen in WISO MeinBüro kopieren.
 - **Vorlagen & Einstellungen:** Mustervertrag, E-Mails, WhatsApp-Texte, Firmendaten, Bank, Anzahlung, Preisliste, Logo.
+
+## Einmalige Verbindungen
+
+Beide Anleitungen stehen auch in der App unter **Einstellungen**.
+
+**WISO MeinBüro:** In MeinBüro unter Marktplatz → Eigene Erweiterungen eine Erweiterung „DJ Dashboard“ anlegen, als Callback-URL `http://127.0.0.1:8787/meinbuero/callback` eintragen, API-Key erzeugen, bei API-Zugriffe Kunden und Rechnungen anhaken, als Entwurf speichern. Key und Secret im Dashboard eintragen und in MeinBüro auf „Erweiterung testen“ klicken (das Dashboard muss laufen), dann wird die Ownership-ID automatisch übernommen.
+
+**Hotmail:** Auf entra.microsoft.com mit dem Hotmail-Konto anmelden, unter App-Registrierungen eine neue App „DJ Dashboard“ anlegen (Kontotyp: Organisationsverzeichnis und persönliche Microsoft-Konten, keine Umleitungs-URI), unter Authentifizierung „Öffentliche Clientflows zulassen“ auf Ja, die Anwendungs-ID ins Dashboard kopieren und „Mit Hotmail verbinden“ klicken. Das Dashboard liest Mails nur, es sendet und löscht nichts.
+
+Zugangsdaten liegen nur in `secrets.json` im Datenordner auf deinem Mac.
 
 ## Daten und Sicherung
 
@@ -46,9 +58,8 @@ Ollama muss laufen und ein Modell geladen sein, z. B. `ollama pull llama3.1:8b` 
 
 ## Bestehende Anfragen aus dem Postfach
 
-Bis der automatische Abruf aus Hotmail fertig ist: jede Anfrage-Mail öffnen, Text kopieren, im Dashboard **✨ E-Mail-Anfrage einfügen** klicken, einfügen, **Auslesen und anlegen**. Die lokale KI füllt Name, Datum, Ort usw. aus, du prüfst kurz und ergänzt.
+Nach der Hotmail-Verbindung unter **Postfach** das Startdatum z. B. auf den Jahresanfang stellen, **Abrufen** und **✨ Alle mit KI prüfen**. Ohne Verbindung geht es per Kopieren und **✨ E-Mail-Anfrage einfügen**.
 
 ## Hinweise
 
 - Der Mustervertrag ist eine Grundlage und ersetzt keine Rechtsberatung. Bitte einmal von einem Anwalt oder der IHK prüfen lassen, z. B. auch zur Frage des Widerrufsrechts bei Verträgen per E-Mail.
-- Geplant: automatische Übergabe von Kunden und Rechnungen an WISO MeinBüro über die offizielle MeinBüro-API und direktes Abholen von Anfragen aus dem Hotmail-Postfach.

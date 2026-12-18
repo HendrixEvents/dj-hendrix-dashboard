@@ -11,10 +11,13 @@ import os
 import shutil
 import sys
 import threading
+import urllib.parse
 import urllib.request
 import webbrowser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+from integrations import ApiError, Hotmail, MeinBuero, Secrets
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
@@ -28,6 +31,9 @@ PORT = int(os.environ.get("DJ_PORT", "8787"))
 OLLAMA = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
 
 LOCK = threading.Lock()
+SECRETS = Secrets(DATA)
+MB = MeinBuero(SECRETS)
+MS = Hotmail(SECRETS)
 
 
 def load_db():
@@ -117,8 +123,25 @@ class Handler(SimpleHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n) or b"{}")
 
+    def _api(self, fn):
+        try:
+            return self._send(200, fn())
+        except ApiError as e:
+            return self._send(502, {"error": str(e)})
+        except Exception as e:  # unerwartete Antwort
+            return self._send(500, {"error": f"Unerwarteter Fehler: {e}"})
+
+    def _host_ok(self):
+        host = (self.headers.get("Host") or "").split(":")[0]
+        if host not in ("127.0.0.1", "localhost"):
+            self._send(403, {"error": "forbidden"})
+            return False
+        return True
+
     def _local_only(self):
         # Schutz: andere Webseiten im Browser dürfen nicht an die Daten.
+        if not self._host_ok():
+            return False
         origin = self.headers.get("Origin")
         if origin and not origin.startswith((f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}")):
             self._send(403, {"error": "forbidden"})
@@ -126,6 +149,8 @@ class Handler(SimpleHTTPRequestHandler):
         return True
 
     def do_GET(self):
+        if not self._host_ok():
+            return
         path = self.path.split("?")[0]
         if path == "/api/db":
             with LOCK:
@@ -133,6 +158,37 @@ class Handler(SimpleHTTPRequestHandler):
         if path in ("/calendar.ics", "/kalender.ics"):
             with LOCK:
                 return self._send(200, build_ics(load_db()), "text/calendar; charset=utf-8")
+        if path == "/meinbuero/callback":
+            q = urllib.parse.parse_qs(self.path.partition("?")[2])
+            iid = (q.get("iid") or [""])[0]
+            if iid:
+                SECRETS.update(mb_ownership=iid)
+                MB.token = None
+            msg = "Verbindung zu MeinBüro gespeichert. Du kannst dieses Fenster schließen." if iid else "Keine Ownership-ID erhalten."
+            return self._send(200, f"<!DOCTYPE html><meta charset=utf-8><body style='font-family:-apple-system;padding:40px'><h2>{msg}</h2><a href='/#/einstellungen'>Zurück zum Dashboard</a>", "text/html; charset=utf-8")
+        if path == "/api/mb/status":
+            s = SECRETS.load()
+            out = {"configured": MB.configured(), "hasKey": bool(s.get("mb_key")), "hasOwnership": bool(s.get("mb_ownership"))}
+            if MB.configured() and "test" in self.path:
+                try:
+                    out.update(MB.test())
+                except ApiError as e:
+                    out.update({"ok": False, "error": str(e)})
+            return self._send(200, out)
+        if path == "/api/mb/invoices":
+            return self._api(lambda: {"invoices": MB.invoices()})
+        if path.startswith("/api/mb/invoice-pdf/"):
+            try:
+                pdf = MB.invoice_pdf(path.rsplit("/", 1)[1])
+                return self._send(200, pdf, "application/pdf")
+            except ApiError as e:
+                return self._send(502, {"error": str(e)})
+        if path == "/api/ms/status":
+            return self._send(200, MS.status())
+        if path == "/api/ms/messages":
+            q = urllib.parse.parse_qs(self.path.partition("?")[2])
+            since = (q.get("since") or [(dt.date.today() - dt.timedelta(days=90)).isoformat()])[0]
+            return self._api(lambda: {"messages": MS.messages(since)})
         if path == "/api/ollama/models":
             try:
                 with urllib.request.urlopen(f"{OLLAMA}/api/tags", timeout=5) as r:
@@ -155,6 +211,24 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         if not self._local_only():
             return
+        if self.path == "/api/mb/config":
+            b = self._body()
+            SECRETS.update(**{k: (b.get(f) or None) for k, f in
+                              [("mb_key", "apiKey"), ("mb_secret", "apiSecret"), ("mb_ownership", "ownershipId")] if f in b})
+            MB.token = None
+            return self._send(200, {"ok": True, "configured": MB.configured()})
+        if self.path == "/api/mb/invoice":
+            b = self._body()
+            return self._api(lambda: MB.create_invoice(b["event"], b.get("kleinunternehmer", True)))
+        if self.path == "/api/ms/config":
+            b = self._body()
+            SECRETS.update(ms_client_id=(b.get("clientId") or "").strip() or None)
+            return self._send(200, MS.status())
+        if self.path == "/api/ms/login":
+            return self._api(MS.start_login)
+        if self.path == "/api/ms/logout":
+            MS.logout()
+            return self._send(200, MS.status())
         if self.path == "/api/ollama/generate":
             req = self._body()
             payload = json.dumps({"model": req.get("model"), "prompt": req.get("prompt"),

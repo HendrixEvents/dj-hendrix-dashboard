@@ -21,6 +21,7 @@ async function load() {
   data.settings = { ...structuredClone(d.settings), ...data.settings, firma: { ...d.settings.firma, ...(data.settings.firma || {}) } };
   data.vorlagen = { ...structuredClone(d.vorlagen), ...(data.vorlagen || {}) };
   data.events ||= []; data.counters ||= {};
+  for (const e of data.events) if (e.vertrag && e.vertrag.manuell === undefined) { e.vertrag.manuell = false; e.vertrag.text = ""; }
   if ((data.vertragVersion || 1) < d.vertragVersion) { // neuer Mustervertrag, alter bleibt als Sicherung
     if (data.vorlagen.vertrag && data.vorlagen.vertrag !== d.vorlagen.vertrag) data.vorlagen.vertragAlt = data.vorlagen.vertrag;
     data.vorlagen.vertrag = d.vorlagen.vertrag; data.vertragVersion = d.vertragVersion;
@@ -115,7 +116,7 @@ function fill(tpl, ev) {
 }
 
 /* ---------- Router ---------- */
-const routes = { dashboard, events: eventsPage, event: eventPage, kalender, angebote, vertraege, fotobox, rechnungen, vorlagen, einstellungen };
+const routes = { dashboard, postfach, events: eventsPage, event: eventPage, kalender, angebote, vertraege, fotobox, rechnungen, vorlagen, einstellungen };
 function route() {
   const [r, id, tab] = (location.hash.replace(/^#\/?/, "") || "dashboard").split("/");
   $$("#nav a").forEach(a => a.classList.toggle("active", a.dataset.r === r || (r === "event" && a.dataset.r === "events")));
@@ -218,11 +219,34 @@ function eventPage(id, tab = "details") {
   <p class="sub">${ev.datum ? fmtLong(ev.datum) : "Datum noch offen"}${ev.location ? " · " + esc(ev.location) : ""}</p></div>
   <div class="row"><button class="btn danger small" id="delBtn">Löschen</button></div></div>
   <div class="pipeline">${STATUS.map(s => `<button class="${ev.status === s ? "on" : ""}" data-s="${s}">${STATUS_LABEL[s]}</button>`).join("")}</div>
+  ${naechsterSchritt(ev)}
   <div class="tabs">${tabs.map(([k, l]) => `<a href="#/event/${ev.id}/${k}" class="${k === tab ? "active" : ""}">${l}</a>`).join("")}</div>
   <div id="tab"></div>`;
   $$(".pipeline button", app).forEach(b => b.onclick = () => { setStatus(ev, b.dataset.s); eventPage(id, tab); });
   $("#delBtn").onclick = () => { if (confirm("Diesen Eintrag wirklich löschen?")) { DB.events = DB.events.filter(e => e !== ev); save(); go("#/events"); } };
   ({ details: tabDetails, hochzeit: tabHochzeit, angebot: tabAngebot, vertrag: tabVertrag, nachrichten: tabNachrichten, rechnung: tabRechnung }[tab] || tabDetails)(ev, $("#tab"));
+}
+function naechsterSchritt(ev) {
+  const L = (txt, tab, btn) => `<div class="card" style="margin:10px 0 0;border-color:var(--accent);background:var(--accent-soft);display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div class="small muted">Nächster Schritt</div><strong>${txt}</strong></div><a class="btn primary" href="#/event/${ev.id}/${tab}">${btn} ›</a></div>`;
+  const offenPreis = ev.positionen.some(p => p.preis == null || p.preis === "");
+  if (ev.status === "Abgesagt") return "";
+  if (ev.status === "Anfrage") {
+    if (!ev.kunde.vorname || !ev.datum) return L("Name und Datum eintragen", "details", "Details");
+    if (!ev.antwort?.text && !ev.angebot.nr) return L("Kurz antworten: persönliche Nachricht verschicken", "nachrichten", "Nachricht");
+    if (offenPreis || !summe(ev)) return L("Preise im Angebot ergänzen", "angebot", "Angebot");
+    return L("Angebot als PDF erstellen und per E-Mail senden", "angebot", "Angebot");
+  }
+  if (ev.status === "Angebot") return L(fehlendeAngaben(ev).length ? `Für den Vertrag fehlen noch: ${fehlendeAngaben(ev).join(", ")}` : "Kunde hat zugesagt? Dann Vertrag senden", fehlendeAngaben(ev).length ? "details" : "vertrag", fehlendeAngaben(ev).length ? "Ergänzen" : "Vertrag");
+  if (ev.status === "Vertrag") return L("Unterschriebenen Vertrag abhaken, sobald er zurück ist", "vertrag", "Vertrag");
+  if (ev.status === "Gebucht") {
+    if (!ev.zahlung.anzahlung) return L(`Anzahlung ${eur(anzahlungBetrag(ev))} bis ${fmtDate(anzahlungFaellig(ev))} abhaken`, "rechnung", "Zahlung");
+    if (ev.datum && daysUntil(ev.datum) >= 0 && daysUntil(ev.datum) <= 10) return L("Erinnerung an den Kunden schicken", "nachrichten", "Nachricht");
+    if (ev.datum && daysUntil(ev.datum) < 0 && !ev.zahlung.meinbuero) return L("Rechnung in MeinBüro erstellen", "rechnung", "Rechnung");
+    if (ev.datum && daysUntil(ev.datum) < 0) return L("Danke-Nachricht schicken und als erledigt markieren", "nachrichten", "Nachricht");
+    if (ev.typ === "Hochzeit") return L("Vorgespräch führen und Ablauf eintragen", "hochzeit", "Hochzeit");
+    return "";
+  }
+  return "";
 }
 function setStatus(ev, s) { if (ev.status !== s) { ev.status = s; ev.verlauf.push({ datum: todayISO(), text: "Status: " + STATUS_LABEL[s] }); save(); } }
 
@@ -245,7 +269,10 @@ function tabDetails(ev, el) {
   <p class="small muted">Die Preise kommen im Reiter „Angebot“ aus deiner Preisliste.</p></div>
   <div class="card"><h2>Notizen</h2>${area("notizen", "Eigene Notizen (erscheinen auch im Kalender)", 6)}
   <h3>Verlauf</h3>${ev.verlauf.slice().reverse().map(v => `<div class="small"><span class="muted">${fmtDate(v.datum)}</span> · ${esc(v.text)}</div>`).join("")}</div></div>`;
-  bindFields(el, ev, f => { if (f.dataset.p === "typ") eventPage(ev.id, "details"); });
+  bindFields(el, ev, f => {
+    if (f.dataset.p.startsWith("leistungen.") || f.dataset.p === "typ") syncLeistungen(ev);
+    if (f.dataset.p === "typ") eventPage(ev.id, "details");
+  });
 }
 
 function tabHochzeit(ev, el) {
@@ -262,7 +289,7 @@ function tabHochzeit(ev, el) {
 function vorschlagPositionen(ev) {
   const k = Object.fromEntries(DB.settings.katalog.map(x => [x.id, x]));
   const pos = [];
-  const add = id => k[id] && pos.push({ text: k[id].name, menge: 1, preis: k[id].preis });
+  const add = id => k[id] && pos.push({ kid: id, text: k[id].name, menge: 1, preis: k[id].preis });
   if (ev.leistungen.dj) add({ Hochzeit: "dj-hochzeit", Firmenfeier: "dj-firma" }[ev.typ] || (ev.typ === "Fotobox-Vermietung" ? null : "dj-privat"));
   if (ev.leistungen.fotobox === "digital") add("fb-digital");
   if (ev.leistungen.fotobox === "druck") add("fb-druck");
@@ -271,10 +298,35 @@ function vorschlagPositionen(ev) {
   add("anfahrt");
   return pos;
 }
+const AUTO_KIDS = ["dj-hochzeit", "dj-privat", "dj-firma", "fb-digital", "fb-druck", "fb-requisiten", "fb-layout", "anfahrt"];
+// Leistungen (Details) und Angebotspositionen synchron halten, eigene Preise bleiben erhalten
+function syncLeistungen(ev) {
+  const want = vorschlagPositionen(ev);
+  const wantKids = want.map(p => p.kid);
+  ev.positionen = ev.positionen.filter(p => !AUTO_KIDS.includes(p.kid) || wantKids.includes(p.kid) || p.kid === "anfahrt");
+  for (const w of want) if (!ev.positionen.some(p => p.kid === w.kid)) ev.positionen.push(w);
+  save();
+}
+function chipToggle(ev, item) {
+  const has = ev.positionen.some(p => p.kid === item.id || p.text === item.name);
+  if (has) ev.positionen = ev.positionen.filter(p => !(p.kid === item.id || p.text === item.name));
+  else ev.positionen.push({ kid: item.id, text: item.name, menge: 1, preis: item.preis });
+  const L = ev.leistungen, on = !has;
+  if (item.id === "fb-digital") L.fotobox = on ? "digital" : (L.fotobox === "digital" ? "nein" : L.fotobox);
+  if (item.id === "fb-druck") L.fotobox = on ? "druck" : (L.fotobox === "druck" ? "nein" : L.fotobox);
+  if (on && item.id === "fb-digital") ev.positionen = ev.positionen.filter(p => p.kid !== "fb-druck");
+  if (on && item.id === "fb-druck") ev.positionen = ev.positionen.filter(p => p.kid !== "fb-digital");
+  if (item.id === "fb-requisiten") L.requisiten = on;
+  if (item.id === "fb-layout") L.layout = on;
+  if (item.id.startsWith("dj-")) L.dj = ev.positionen.some(p => String(p.kid).startsWith("dj-"));
+  save();
+}
 function tabAngebot(ev, el) {
   if (!ev.positionen.length) ev.positionen = vorschlagPositionen(ev);
   const render = () => {
-    el.innerHTML = `<div class="card"><div class="head"><h2>Positionen</h2><div class="row">
+    el.innerHTML = `<div class="card" style="margin-bottom:16px"><h2>Leistungen anklicken</h2><p class="small muted" style="margin-top:-6px">Einfach antippen, um eine Leistung ins Angebot zu nehmen oder herauszunehmen.</p>
+    <div class="pipeline">${DB.settings.katalog.map((k, i) => `<button class="${ev.positionen.some(p => p.kid === k.id || p.text === k.name) ? "on" : ""}" data-chip="${i}">${esc(k.name)} · ${k.preis == null ? "offen" : eur(k.preis)}</button>`).join("")}</div></div>
+    <div class="card"><div class="head"><h2>Positionen</h2><div class="row">
     <button class="btn small" id="regen">↻ Aus Leistungen neu erzeugen</button><button class="btn small" id="addKat">+ Aus Preisliste</button><button class="btn small" id="addPos">+ Freie Position</button></div></div>
     <table class="pos"><tr><th>Leistung</th><th style="width:90px">Menge</th><th style="width:140px">Preis (€)</th><th style="width:120px" class="right">Summe</th><th style="width:40px"></th></tr>
     ${ev.positionen.map((p, i) => `<tr><td><input data-i="${i}" data-k="text" value="${esc(p.text)}"></td><td><input data-i="${i}" data-k="menge" type="number" min="1" value="${esc(p.menge)}"></td>
@@ -288,9 +340,10 @@ function tabAngebot(ev, el) {
     <p class="small muted">„Angebot als PDF“ öffnet die Druckansicht. Dort „Als PDF sichern“ wählen und die Datei an die E-Mail hängen.</p></div>`;
     $$("input[data-i]", el).forEach(inp => inp.onchange = () => { const p = ev.positionen[inp.dataset.i]; p[inp.dataset.k] = inp.dataset.k === "text" ? inp.value : (inp.value === "" ? null : Number(inp.value)); save(); render(); });
     $$("[data-del]", el).forEach(b => b.onclick = () => { ev.positionen.splice(b.dataset.del, 1); save(); render(); });
+    $$("[data-chip]", el).forEach(b => b.onclick = () => { chipToggle(ev, DB.settings.katalog[b.dataset.chip]); render(); });
     $("#regen").onclick = () => { ev.positionen = vorschlagPositionen(ev); save(); render(); };
     $("#addPos").onclick = () => { ev.positionen.push({ text: "", menge: 1, preis: null }); save(); render(); };
-    $("#addKat").onclick = () => pickKatalog(item => { ev.positionen.push({ text: item.name, menge: 1, preis: item.preis }); save(); render(); });
+    $("#addKat").onclick = () => pickKatalog(item => { ev.positionen.push({ kid: item.id, text: item.name, menge: 1, preis: item.preis }); save(); render(); });
     $("#anz").onchange = e => { ev.anzahlung = e.target.value === "" ? null : Number(e.target.value); save(); };
     $("#pdf").onclick = () => { ensureAngebotNr(ev); printDoc(angebotHTML(ev), `Angebot ${ev.angebot.nr}`); render(); };
     $("#mail").onclick = () => { ensureAngebotNr(ev); mailto(ev, DB.vorlagen.emailAngebot); if (ev.status === "Anfrage") setStatus(ev, "Angebot"); render(); };
@@ -357,7 +410,7 @@ function md(text) {
   if (list) out.push("</ul>");
   return out.join("\n");
 }
-function vertragHTML(ev) { return `<div class="page"><img src="${logoUrl(true)}" class="vlogo">${md(ev.vertrag.text || fill(DB.vorlagen.vertrag, ev))}</div>`; }
+function vertragHTML(ev) { return `<div class="page"><img src="${logoUrl(true)}" class="vlogo">${md(vertragText(ev))}</div>`; }
 function printDoc(html, title) {
   const w = window.open("", "_blank");
   if (!w) return toast("Bitte Pop-ups für diese Seite erlauben");
@@ -370,28 +423,33 @@ function mailto(ev, tpl) {
 }
 
 /* --- Vertrag --- */
+function vertragText(ev) { return ev.vertrag.manuell && ev.vertrag.text ? ev.vertrag.text : fill(DB.vorlagen.vertrag, ev); }
+function fehlendeAngaben(ev) {
+  return [!ev.kunde.nachname && "Name", !(ev.kunde.strasse && ev.kunde.plz) && "Anschrift des Kunden", !ev.kunde.email && "E-Mail", !ev.datum && "Datum", !ev.beginn && "Beginn", !ev.location && "Location", !summe(ev) && "Preise im Angebot", ev.positionen.some(p => p.preis == null || p.preis === "") && "Preise bei allen Positionen"].filter(Boolean);
+}
 function tabVertrag(ev, el) {
   const render = () => {
-    el.innerHTML = `<div class="card"><div class="head"><h2>Vertrag</h2><div class="row">
-    <button class="btn small" id="reset">↻ Aus Mustervertrag neu erzeugen</button></div></div>
-    <div class="info">Der Vertrag wird aus deinem Mustervertrag und den Daten dieser Anfrage erzeugt. Änderungen nur für diesen Kunden kannst du direkt hier machen. Das Muster selbst änderst du unter „Vorlagen“.</div>
-    ${(() => { const fehlt = [!ev.kunde.nachname && "Name", !(ev.kunde.strasse && ev.kunde.plz) && "Anschrift des Kunden", !ev.kunde.email && "E-Mail", !ev.datum && "Datum", !ev.beginn && "Beginn", !ev.location && "Location", !summe(ev) && "Preise im Angebot", ev.positionen.some(p => p.preis == null || p.preis === "") && "Preise bei allen Positionen"].filter(Boolean); return fehlt.length ? `<div class="note">Für einen vollständigen Vertrag fehlen noch: ${fehlt.join(", ")}. Trag sie unter „Details“ bzw. „Angebot“ ein.</div>` : `<div class="info">✅ Alle wichtigen Angaben sind vorhanden.</div>`; })()}
-    ${ev.vertrag.text ? `<div class="note">Dieser Vertrag ist gespeichert${ev.vertrag.datum ? " (erstellt am " + fmtDate(ev.vertrag.datum) + ")" : ""}. Wenn du danach Daten oder Preise geändert hast, klick auf „Aus Mustervertrag neu erzeugen“.</div>` : ""}
-    <textarea id="vt" rows="22" style="font-family:ui-monospace,Menlo,monospace;font-size:13px">${esc(ev.vertrag.text || fill(DB.vorlagen.vertrag, ev))}</textarea>
+    const fehlt = fehlendeAngaben(ev);
+    el.innerHTML = `<div class="card"><div class="head"><h2>Vertrag</h2>${ev.vertrag.manuell ? `<button class="btn small" id="reset">↻ Zurück zur automatischen Fassung</button>` : ""}</div>
+    ${ev.vertrag.manuell ? `<div class="note">Du hast diesen Vertrag von Hand angepasst. Er aktualisiert sich deshalb nicht mehr automatisch.</div>` : `<div class="info">✨ Der Vertrag füllt sich automatisch aus deinem Mustervertrag und den Daten dieser Anfrage und ist immer aktuell. Willst du nur für diesen Kunden etwas ändern, schreib einfach im Text unten.</div>`}
+    ${fehlt.length ? `<div class="note">Es fehlen noch: ${fehlt.join(", ")}. <a href="#/event/${ev.id}/details">Details ergänzen</a> · <a href="#/event/${ev.id}/angebot">Preise ergänzen</a></div>` : `<div class="info">✅ Alle wichtigen Angaben sind vorhanden.</div>`}
+    <textarea id="vt" rows="22" style="font-family:ui-monospace,Menlo,monospace;font-size:13px">${esc(vertragText(ev))}</textarea>
     <div class="row" style="margin-top:14px"><button class="btn primary" id="pdf">📄 Vertrag als PDF</button><button class="btn" id="mail">✉ Per E-Mail senden</button>
-    <label class="check" style="margin-left:12px"><input type="checkbox" id="sig" ${ev.vertrag.unterschrieben ? "checked" : ""}> Unterschrieben zurück</label></div></div>`;
-    $("#vt").oninput = e => { ev.vertrag.text = e.target.value; save(); };
-    $("#reset").onclick = () => { if (!ev.vertrag.text || confirm("Eigene Änderungen an diesem Vertrag überschreiben?")) { ev.vertrag.text = ""; save(); render(); } };
-    $("#pdf").onclick = () => { stampVertrag(ev); printDoc(vertragHTML(ev), "Vertrag " + kundeName(ev)); };
-    $("#mail").onclick = () => { stampVertrag(ev); mailto(ev, DB.vorlagen.emailVertrag); if (["Anfrage", "Angebot"].includes(ev.status)) setStatus(ev, "Vertrag"); render(); };
-    $("#sig").onchange = e => { ev.vertrag.unterschrieben = e.target.checked; if (e.target.checked) setStatus(ev, "Gebucht"); save(); };
+    <label class="check" style="margin-left:12px"><input type="checkbox" id="sig" ${ev.vertrag.unterschrieben ? "checked" : ""}> Unterschrieben zurück</label></div>
+    ${ev.vertrag.datum ? `<p class="small muted">Zuletzt erstellt am ${fmtDate(ev.vertrag.datum)}.</p>` : ""}</div>`;
+    $("#vt").oninput = e => { ev.vertrag.text = e.target.value; if (!ev.vertrag.manuell) { ev.vertrag.manuell = true; save(); render(); $("#vt").focus(); } else save(); };
+    $("#reset") && ($("#reset").onclick = () => { if (confirm("Deine Änderungen an diesem Vertrag verwerfen?")) { ev.vertrag.manuell = false; ev.vertrag.text = ""; save(); render(); } });
+    $("#pdf").onclick = () => { stampVertrag(ev); printDoc(vertragHTML(ev), "Vertrag " + kundeName(ev)); render(); };
+    $("#mail").onclick = () => { stampVertrag(ev); mailto(ev, DB.vorlagen.emailVertrag); if (["Anfrage", "Angebot"].includes(ev.status)) setStatus(ev, "Vertrag"); eventPage(ev.id, "vertrag"); };
+    $("#sig").onchange = e => { ev.vertrag.unterschrieben = e.target.checked; if (e.target.checked) setStatus(ev, "Gebucht"); save(); eventPage(ev.id, "vertrag"); };
   };
   render();
 }
 function stampVertrag(ev) {
   ensureAngebotNr(ev);
-  if (!ev.vertrag.datum) { ev.vertrag.datum = todayISO(); ev.verlauf.push({ datum: todayISO(), text: "Vertrag erstellt" }); }
-  if (!ev.vertrag.text) ev.vertrag.text = fill(DB.vorlagen.vertrag, ev);
+  ev.vertrag.datum = todayISO();
+  ev.vertrag.gesendet = vertragText(ev); // Fassung, die rausging
+  ev.verlauf.push({ datum: todayISO(), text: "Vertrag erstellt" });
   save();
 }
 
@@ -402,13 +460,23 @@ function waNumber(t) {
   return n;
 }
 function tabNachrichten(ev, el) {
-  el.innerHTML = `<div class="info">Tipp: „In WhatsApp öffnen“ öffnet den Chat mit dem fertigen Text. Du musst nur noch auf Senden drücken. ${ev.kunde.telefon ? "" : "<strong>Beim Kunden fehlt noch die Telefonnummer.</strong>"}</div>
+  const wa = t => ev.kunde.telefon ? `<a class="btn small wa" target="_blank" href="https://wa.me/${waNumber(ev.kunde.telefon)}?text=${encodeURIComponent(t)}">In WhatsApp öffnen</a>` : "";
+  const ant = ev.antwort || {};
+  const antwortCard = (ev.anfrageText || ev.notizen) ? `<div class="card" style="margin-bottom:16px;border-color:var(--accent)"><div class="head"><h2>✨ Persönliche Antwort auf die Anfrage</h2><button class="btn small" id="antNeu">↻ Neu schreiben</button></div>
+    ${ant.status === "laeuft" ? `<p class="muted">Die KI schreibt gerade … <a href="#" id="antReload">aktualisieren</a></p>` : ant.text ? `<textarea id="antTxt" rows="7">${esc(ant.text)}</textarea>
+    <div class="row" style="margin-top:8px"><button class="btn small" id="antCopy">Kopieren</button>${wa(ant.text)}<button class="btn small" id="antMail">✉ Als E-Mail</button></div>` : `<p class="muted">Noch keine Antwort geschrieben.</p>`}</div>` : "";
+  el.innerHTML = antwortCard + `<div class="info">Tipp: „In WhatsApp öffnen“ öffnet den Chat mit dem fertigen Text. Du musst nur noch auf Senden drücken. ${ev.kunde.telefon ? "" : "<strong>Beim Kunden fehlt noch die Telefonnummer.</strong>"}</div>
   <div class="grid g2">${DB.vorlagen.whatsapp.map((t, i) => { const txt = fill(t.text, ev); return `<div class="card"><h3 style="margin-top:0">${esc(t.name)}</h3><div class="tpl">${esc(txt)}</div>
   <div class="row"><button class="btn small" data-c="${i}">Kopieren</button>${ev.kunde.telefon ? `<a class="btn small wa" target="_blank" href="https://wa.me/${waNumber(ev.kunde.telefon)}?text=${encodeURIComponent(txt)}">In WhatsApp öffnen</a>` : ""}</div></div>`; }).join("")}
   <div class="card"><h3 style="margin-top:0">✨ Eigene Nachricht mit KI</h3><p class="small muted">Beschreib kurz, was du schreiben willst. Die lokale KI (Ollama) formuliert es locker im Du-Ton.</p>
   <textarea id="aiWish" rows="2" placeholder="z. B. Frag nach, ob sie die Location schon fest haben und ob es eine Lichtanlage vor Ort gibt"></textarea>
   <div class="row" style="margin-top:8px"><button class="btn small primary" id="aiGo">Entwurf schreiben</button></div><div id="aiOut"></div></div></div>`;
   $$("[data-c]", el).forEach(b => b.onclick = () => copy(fill(DB.vorlagen.whatsapp[b.dataset.c].text, ev)));
+  $("#antNeu") && ($("#antNeu").onclick = async () => { $("#antNeu").textContent = "Schreibe …"; try { await antwortEntwurf(ev); } catch (e) { ev.antwort = { status: "fehler" }; toast(e.message); } tabNachrichten(ev, el); });
+  $("#antReload") && ($("#antReload").onclick = e => { e.preventDefault(); tabNachrichten(ev, el); });
+  $("#antTxt") && ($("#antTxt").oninput = e => { ev.antwort.text = e.target.value; save(); });
+  $("#antCopy") && ($("#antCopy").onclick = () => copy(ev.antwort.text));
+  $("#antMail") && ($("#antMail").onclick = () => mailto(ev, { betreff: "Re: deine Anfrage für den {{event.datum}}", text: ev.antwort.text }));
   $("#aiGo").onclick = async () => {
     const out = $("#aiOut"); out.innerHTML = `<p class="small muted">Schreibe …</p>`;
     try {
@@ -438,13 +506,27 @@ function tabRechnung(ev, el) {
   <label class="check"><input type="checkbox" data-p="zahlung.anzahlung"> Anzahlung erhalten</label>
   <label class="check"><input type="checkbox" data-p="zahlung.rest"> Restbetrag erhalten</label></div>
   <div class="card"><h2>Rechnung in WISO MeinBüro</h2>
-  <p class="small muted">Rechnungen schreibst du weiter in MeinBüro, damit Nummern, E-Rechnung und der Export an WISO Steuer stimmen. Die automatische Übergabe per MeinBüro-Schnittstelle kommt im nächsten Schritt. Bis dahin: Daten kopieren und in MeinBüro einfügen.</p>
+  <p class="small muted">Ein Klick legt Kunde und Rechnung als <strong>Entwurf</strong> in MeinBüro an. Dort prüfst du sie, schreibst sie fest und verschickst sie. Nummern, E-Rechnung und Export an WISO Steuer laufen so wie gewohnt über MeinBüro.</p>
+  ${ev.zahlung.mbId ? `<div class="info">✅ In MeinBüro angelegt: Rechnung ${esc(ev.zahlung.rechnungNr || "")} ${ev.zahlung.mbStatus ? "· Status: " + esc(ev.zahlung.mbStatus) : ""}</div><div class="row"><a class="btn small" target="_blank" href="/api/mb/invoice-pdf/${esc(ev.zahlung.mbId)}">📄 Rechnung ansehen</a><a class="btn small" href="https://app.meinbuero.de" target="_blank">MeinBüro öffnen ↗</a></div>`
+    : `<div class="row"><button class="btn primary" id="mbCreate">Rechnung in MeinBüro anlegen</button></div><div id="mbOut"></div>`}
+  <details style="margin-top:12px"><summary class="small muted">Rechnungsdaten von Hand übertragen</summary>
   <div class="tpl small">${esc(rechnungText(ev))}</div>
   <div class="row"><button class="btn small" id="cp">Rechnungsdaten kopieren</button><a class="btn small" href="https://app.meinbuero.de" target="_blank">MeinBüro öffnen ↗</a></div>
   <label class="check"><input type="checkbox" data-p="zahlung.meinbuero"> Rechnung in MeinBüro erstellt</label>
-  ${input("zahlung.rechnungNr", "Rechnungsnummer aus MeinBüro")}</div></div>`;
+  ${input("zahlung.rechnungNr", "Rechnungsnummer aus MeinBüro")}</details></div></div>`;
   bindFields(el, ev);
   $("#cp").onclick = () => copy(rechnungText(ev));
+  $("#mbCreate") && ($("#mbCreate").onclick = async () => {
+    const fehlt = [!ev.kunde.nachname && "Nachname", !ev.datum && "Datum", !ev.positionen.length && "Positionen", ev.positionen.some(p => p.preis == null || p.preis === "") && "Preise"].filter(Boolean);
+    if (fehlt.length) return $("#mbOut").innerHTML = `<div class="note">Es fehlen noch: ${fehlt.join(", ")}.</div>`;
+    if (!confirm(`Rechnung über ${eur(summe(ev))} für ${kundeName(ev)} als Entwurf in MeinBüro anlegen?`)) return;
+    $("#mbCreate").disabled = true; $("#mbCreate").textContent = "Lege an …";
+    const r = await fetch("/api/mb/invoice", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kleinunternehmer: DB.settings.kleinunternehmer, event: { ...ev, datumText: fmtDate(ev.datum), anzahlungBezahlt: ev.zahlung.anzahlung, anzahlungText: eur(anzahlungBetrag(ev)) } }) }).then(r => r.json());
+    if (r.error) { $("#mbOut").innerHTML = `<div class="note">${esc(r.error)}</div>`; $("#mbCreate").disabled = false; $("#mbCreate").textContent = "Rechnung in MeinBüro anlegen"; return; }
+    Object.assign(ev.zahlung, { meinbuero: true, rechnungNr: r.number || "", mbId: r.id, mbStatus: r.state || "Entwurf" });
+    ev.verlauf.push({ datum: todayISO(), text: `Rechnung ${r.number || ""} in MeinBüro angelegt${r.customerNew ? " (neuer Kunde)" : ""}` });
+    save(); toast("Rechnung in MeinBüro angelegt"); eventPage(ev.id, "rechnung");
+  });
 }
 
 /* ---------- Kalender ---------- */
@@ -503,6 +585,20 @@ function rechnungen() {
   const cols = [["Event", e => `${esc(e.typ)} · ${fmtDate(e.datum)}`], ["Kunde", e => `<strong>${esc(kundeName(e))}</strong>`], ["Gesamt", e => eur(summe(e))], ["Anzahlung", e => e.zahlung.anzahlung ? "✅" : "⏳"], ["Rest", e => e.zahlung.rest ? "✅" : "⏳"], ["Offen", e => offenerBetrag(e) ? `<strong>${eur(offenerBetrag(e))}</strong>` : "–"], ["MeinBüro", e => e.zahlung.meinbuero ? `✅ ${esc(e.zahlung.rechnungNr)}` : "–"]];
   cols.tab = "rechnung";
   simpleList("Zahlungen & Rechnungen", "Überblick über Anzahlungen, Restzahlungen und Rechnungen in MeinBüro.", list, cols, "Noch keine gebuchten Events");
+  $(".head", app).insertAdjacentHTML("beforeend", `<button class="btn" id="mbSync">↻ Zahlungsstatus aus MeinBüro holen</button>`);
+  $("#mbSync").onclick = async () => {
+    $("#mbSync").textContent = "Gleiche ab …";
+    const r = await fetch("/api/mb/invoices").then(r => r.json());
+    if (r.error) { toast(r.error); $("#mbSync").textContent = "↻ Zahlungsstatus aus MeinBüro holen"; return; }
+    let n = 0;
+    for (const e of DB.events) {
+      const inv = r.invoices.find(i => (e.zahlung.mbId && String(i.id) === String(e.zahlung.mbId)) || (e.zahlung.rechnungNr && i.number === e.zahlung.rechnungNr));
+      if (!inv) continue;
+      e.zahlung.mbId ||= inv.id; e.zahlung.mbStatus = inv.state;
+      if (inv.state === "paid" || inv.outstanding === 0) { if (!e.zahlung.rest) n++; e.zahlung.anzahlung = true; e.zahlung.rest = true; }
+    }
+    save(); toast(`Abgleich fertig, ${n} Zahlung(en) neu als bezahlt markiert`); rechnungen();
+  };
 }
 
 /* ---------- Vorlagen ---------- */
@@ -542,6 +638,25 @@ async function einstellungen() {
   <div class="card"><div class="head"><h2>Preisliste</h2><button class="btn small" id="katAdd">+ Position</button></div>
   <p class="small muted">Leer lassen = „nach Absprache“. Diese Preise landen automatisch in neuen Angeboten.</p>
   <table>${S.katalog.map((k, i) => `<tr><td><input data-p="katalog.${i}.name"></td><td style="width:120px"><input type="number" step="0.01" data-p="katalog.${i}.preis" placeholder="offen"></td><td style="width:40px"><button class="btn small" data-kdel="${i}">✕</button></td></tr>`).join("")}</table></div>
+  <div class="card" id="mbCard"><h2>WISO MeinBüro</h2><div id="mbState" class="small muted">Prüfe …</div>
+  <details><summary class="small">So richtest du es einmalig ein</summary><ol class="small">
+  <li>In <a href="https://app.meinbuero.de" target="_blank">MeinBüro</a> anmelden → <strong>Marktplatz → Eigene Erweiterungen → Erweiterung erstellen</strong> (Herausgeber-Angaben ausfüllen).</li>
+  <li>„+ Erweiterung erstellen“, Name z. B. „DJ Dashboard“, als <strong>Callback-URL</strong> eintragen: <code>${location.origin}/meinbuero/callback</code></li>
+  <li><strong>API-Key generieren</strong> und Key und Secret unten eintragen.</li>
+  <li>Unter <strong>API-Zugriffe</strong> mindestens Kunden und Rechnungen anhaken, dann <strong>Als Entwurf speichern</strong>.</li>
+  <li><strong>Erweiterung testen</strong> klicken: MeinBüro leitet zurück zum Dashboard und die Ownership-ID wird automatisch gespeichert.</li></ol></details>
+  <div class="f2"><div><label>API-Key</label><input id="mbKey" type="password" autocomplete="off" placeholder="nur lokal gespeichert"></div><div><label>API-Secret</label><input id="mbSecret" type="password" autocomplete="off" placeholder="nur lokal gespeichert"></div></div>
+  <label>Ownership-ID (kommt automatisch über „Erweiterung testen“)</label><input id="mbOwn" autocomplete="off">
+  <div class="row" style="margin-top:10px"><button class="btn small primary" id="mbSave">Speichern</button><button class="btn small" id="mbTest">Verbindung testen</button></div></div>
+  <div class="card" id="msCard"><h2>Hotmail-Postfach</h2><div id="msState" class="small muted">Prüfe …</div>
+  <details><summary class="small">So richtest du es einmalig ein (ca. 15 Minuten)</summary><ol class="small">
+  <li><a href="https://entra.microsoft.com" target="_blank">entra.microsoft.com</a> öffnen und mit deinem Hotmail-Konto anmelden.</li>
+  <li><strong>App-Registrierungen → + Neue Registrierung</strong>. Name: „DJ Dashboard“. Kontotyp: <strong>„Konten in einem beliebigen Organisationsverzeichnis und persönliche Microsoft-Konten“</strong>. Umleitungs-URI leer lassen. Registrieren.</li>
+  <li>Unter <strong>Authentifizierung</strong> ganz unten <strong>„Öffentliche Clientflows zulassen“ auf Ja</strong> stellen und speichern.</li>
+  <li>Auf der Übersicht die <strong>Anwendungs-ID (Client-ID)</strong> kopieren und unten eintragen.</li>
+  <li>„Mit Hotmail verbinden“ klicken, den angezeigten Code auf der Microsoft-Seite eingeben und den Zugriff auf deine Mails erlauben.</li></ol></details>
+  <label>Anwendungs-ID (Client-ID)</label><input id="msClient" autocomplete="off" placeholder="z. B. 1a2b3c4d-…">
+  <div class="row" style="margin-top:10px"><button class="btn small" id="msSave">Speichern</button><button class="btn small primary" id="msLogin">Mit Hotmail verbinden</button><button class="btn small danger" id="msLogout">Trennen</button></div><div id="msCode"></div></div>
   <div class="card"><h2>Lokale KI (Ollama)</h2><p class="small muted">Wird für „E-Mail-Anfrage einfügen“ und KI-Nachrichten genutzt. Läuft komplett auf deinem Mac.</p>
   <label>Modell</label><select data-p="ollamaModel" id="model"><option value="">wird geladen …</option></select><div id="ollamaInfo" class="small muted"></div>
   <h3>Datensicherung</h3><p class="small muted">Alle Daten liegen auf deinem Mac unter <code>~/Library/Application Support/DJ-Hendrix-Dashboard</code>, mit täglicher automatischer Sicherung. Updates der App löschen sie nicht.</p>
@@ -553,12 +668,45 @@ async function einstellungen() {
   $$("[data-kdel]", app).forEach(b => b.onclick = () => { S.katalog.splice(b.dataset.kdel, 1); save(); einstellungen(); });
   $("#exp").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(DB, null, 1)], { type: "application/json" })); a.download = `dj-hendrix-sicherung-${todayISO()}.json`; a.click(); };
   $("#imp").onchange = e => { const f = e.target.files[0]; if (!f) return; f.text().then(t => { if (!confirm("Alle aktuellen Daten durch die Sicherung ersetzen?")) return; DB = JSON.parse(t); save(true).then(() => location.reload()); }); };
+  setupIntegrations();
   const r = await fetch("/api/ollama/models").then(r => r.json()).catch(() => ({ models: [] }));
   const sel = $("#model"); if (!sel) return;
   sel.innerHTML = r.models.length ? r.models.map(m => `<option>${esc(m)}</option>`).join("") : `<option value="">Kein Modell gefunden</option>`;
   if (r.models.length && !r.models.includes(S.ollamaModel)) { S.ollamaModel = r.models[0]; save(); }
   sel.value = S.ollamaModel;
   $("#ollamaInfo").innerHTML = r.models.length ? "Ollama läuft ✅" : "Ollama ist nicht erreichbar. Starte die Ollama-App und lade ein Modell, z. B. im Terminal: <code>ollama pull llama3.1:8b</code>";
+}
+
+async function setupIntegrations() {
+  const post = (u, b) => fetch(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b || {}) }).then(r => r.json());
+  const mbState = async test => {
+    const st = await fetch("/api/mb/status" + (test ? "?test=1" : "")).then(r => r.json());
+    if (!$("#mbState")) return;
+    $("#mbState").innerHTML = !st.configured ? `Noch nicht eingerichtet${st.hasKey && !st.hasOwnership ? " – es fehlt noch die Ownership-ID („Erweiterung testen“ in MeinBüro klicken)" : ""}.`
+      : test ? (st.ok ? `✅ Verbunden (${esc(st.user)})` : `❌ ${esc(st.error)}`) : "Eingerichtet. Zum Prüfen „Verbindung testen“ klicken.";
+  };
+  mbState(false);
+  $("#mbSave").onclick = async () => { const b = { apiKey: $("#mbKey").value || undefined, apiSecret: $("#mbSecret").value || undefined, ownershipId: $("#mbOwn").value || undefined }; Object.keys(b).forEach(k => b[k] === undefined && delete b[k]); await post("/api/mb/config", b); $("#mbKey").value = $("#mbSecret").value = $("#mbOwn").value = ""; toast("Gespeichert"); mbState(false); };
+  $("#mbTest").onclick = () => { $("#mbState").textContent = "Teste …"; mbState(true); };
+  const msState = async () => {
+    const st = await fetch("/api/ms/status").then(r => r.json());
+    if (!$("#msState")) return st;
+    $("#msState").innerHTML = st.connected ? `✅ Verbunden${st.account ? " mit " + esc(st.account) : ""}. Mails findest du unter <a href="#/postfach">Postfach</a>.` : st.clientId ? "Client-ID gespeichert, noch nicht verbunden." : "Noch nicht eingerichtet.";
+    const L = st.login || {};
+    $("#msCode").innerHTML = L.status === "waiting" ? `<div class="info">Öffne <a href="${esc(L.url)}" target="_blank">${esc(L.url)}</a> und gib diesen Code ein: <strong style="font-size:18px;letter-spacing:2px">${esc(L.code)}</strong> <button class="btn small" id="msCopy">Code kopieren</button></div>` : L.status === "error" ? `<div class="note">${esc(L.message)}</div>` : "";
+    $("#msCopy") && ($("#msCopy").onclick = () => copy(L.code));
+    return st;
+  };
+  let st = await msState();
+  $("#msSave").onclick = async () => { await post("/api/ms/config", { clientId: $("#msClient").value }); $("#msClient").value = ""; toast("Gespeichert"); msState(); };
+  $("#msLogout").onclick = async () => { await post("/api/ms/logout"); msState(); };
+  $("#msLogin").onclick = async () => {
+    if ($("#msClient").value) await post("/api/ms/config", { clientId: $("#msClient").value });
+    const r = await post("/api/ms/login"); if (r.error) return toast(r.error);
+    window.open(r.url, "_blank");
+    const poll = async () => { st = await msState(); if (st.login?.status === "waiting" && $("#msCode")) setTimeout(poll, 3000); else if (st.connected) toast("Hotmail verbunden 🎉"); };
+    poll();
+  };
 }
 
 /* ---------- KI: E-Mail-Anfrage auslesen ---------- */
@@ -572,8 +720,44 @@ async function ollama(prompt, json = false) {
   const d = await r.json(); if (!r.ok) throw new Error(d.error || "KI-Fehler");
   return d.text;
 }
+async function anfrageAusText(txt, meta = {}) {
+  const out = await ollama(`Lies die folgende Anfrage an einen DJ und gib NUR JSON zurück mit diesen Feldern (leere Zeichenkette, wenn unbekannt):
+{"vorname":"","nachname":"","email":"","telefon":"","strasse":"","plz":"","ort":"","typ":"Hochzeit|Geburtstag|Firmenfeier|Fotobox-Vermietung|Sonstiges","datum":"YYYY-MM-DD","beginn":"HH:MM","ende":"HH:MM","location":"","locationAdresse":"","personen":"","fotobox":"nein|digital|druck","besonderheiten":"","partner1":"","partner2":""}
+Heute ist ${(meta.received || todayISO()).slice(0, 10)}. Wenn kein Jahr genannt ist, nimm das nächste passende Datum in der Zukunft.
+${meta.from ? `Absender: ${meta.fromName || ""} <${meta.from}>` : ""}
+Anfrage:
+"""${txt}"""`, true);
+  const j = JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1));
+  const e = newEvent({
+    typ: TYPEN.includes(j.typ) ? j.typ : "Sonstiges", datum: /^\d{4}-\d\d-\d\d$/.test(j.datum) ? j.datum : "", beginn: /^\d\d:\d\d$/.test(j.beginn) ? j.beginn : "", ende: /^\d\d:\d\d$/.test(j.ende) ? j.ende : "",
+    location: j.location || "", locationAdresse: j.locationAdresse || "", personen: String(j.personen || "").replace(/\D/g, ""), besonderheiten: j.besonderheiten || "",
+    notizen: "Original-Anfrage:\n" + txt, quelle: meta.from ? "E-Mail" : "E-Mail", created: (meta.received || todayISO()).slice(0, 10)
+  });
+  Object.assign(e.kunde, { vorname: j.vorname || "", nachname: j.nachname || "", email: j.email || meta.from || "", telefon: j.telefon || "", strasse: j.strasse || "", plz: j.plz || "", ort: j.ort || "" });
+  if (["digital", "druck"].includes(j.fotobox)) e.leistungen.fotobox = j.fotobox;
+  if (e.typ === "Fotobox-Vermietung") { e.leistungen.dj = false; e.leistungen.technik = false; if (e.leistungen.fotobox === "nein") e.leistungen.fotobox = "digital"; }
+  Object.assign(e.hochzeit, { partner1: j.partner1 || "", partner2: j.partner2 || "" });
+  e.positionen = vorschlagPositionen(e);
+  e.verlauf = [{ datum: todayISO(), text: meta.from ? "Anfrage aus Hotmail übernommen" : "Anfrage per KI aus Nachricht angelegt" }];
+  e.anfrageText = txt;
+  DB.events.push(e); save();
+  antwortEntwurf(e).catch(() => {}); // persönliche Antwort im Hintergrund vorbereiten
+  return e;
+}
+async function antwortEntwurf(e) {
+  e.antwort = { status: "laeuft" }; save();
+  let txt;
+  try { txt = await ollama(`Du bist ${DB.settings.firma.name}, ein DJ aus ${DB.settings.firma.ort}. Schreibe eine persönliche, kurze Antwort (WhatsApp-tauglich, Du-Ton, 4–7 Sätze, 1–2 Emojis) auf diese Anfrage.
+Bedanke dich mit Namen, geh konkret auf Datum, Anlass, Ort und Wünsche ein, sag dass du gern ein Angebot schickst, und frag nur nach Infos, die noch fehlen (z. B. Location, Uhrzeit, Gästezahl).
+${e.leistungen.fotobox !== "nein" || /fotobox/i.test(e.anfrageText || "") ? "Erwähne kurz die Fotobox-Optionen (digital 200 €, mit 300 Ausdrucken 250 €, Requisiten +30 €)." : "Erwähne am Ende kurz, dass es auch eine Fotobox gibt."}
+Unterschreibe mit "${DB.settings.firma.name}". Gib nur die Nachricht aus.
+Anfrage:
+"""${e.anfrageText || e.notizen}"""`); } catch (err) { e.antwort = { status: "fehler" }; save(); throw err; }
+  e.antwort = { status: "fertig", text: txt.trim(), datum: todayISO() }; save();
+  return e.antwort.text;
+}
 function aiImport() {
-  modal(`<h2>✨ E-Mail-Anfrage einfügen</h2><p class="small muted">Kopiere die Anfrage aus deinem Postfach (oder eine WhatsApp-Nachricht) hier hinein. Die lokale KI liest Name, Datum, Ort usw. heraus und legt die Anfrage an. Nichts verlässt deinen Mac.</p>
+  modal(`<h2>✨ E-Mail-Anfrage einfügen</h2><p class="small muted">Kopiere die Anfrage aus deinem Postfach (oder eine WhatsApp-Nachricht) hier hinein. Die lokale KI liest Name, Datum, Ort usw. heraus, legt die Anfrage samt Angebot an und schreibt dir eine persönliche Antwort vor. Nichts verlässt deinen Mac.</p>
   <textarea id="mailTxt" rows="12" placeholder="Hallo, wir heiraten am 14.06.2027 in der Scheune XY in Gifhorn …"></textarea>
   <div class="row" style="margin-top:12px"><button class="btn primary" id="mGo">Auslesen und anlegen</button><button class="btn" id="mManual">Ohne KI anlegen</button><button class="btn" id="mClose">Abbrechen</button></div><div id="mOut"></div>`);
   $("#mClose").onclick = closeModal;
@@ -581,26 +765,64 @@ function aiImport() {
   $("#mGo").onclick = async () => {
     const txt = $("#mailTxt").value.trim(); if (!txt) return;
     $("#mOut").innerHTML = `<p class="small muted">Die KI liest die Anfrage … (kann beim ersten Mal 20–60 Sekunden dauern)</p>`;
-    try {
-      const out = await ollama(`Lies die folgende Anfrage an einen DJ und gib NUR JSON zurück mit diesen Feldern (leere Zeichenkette, wenn unbekannt):
-{"vorname":"","nachname":"","email":"","telefon":"","strasse":"","plz":"","ort":"","typ":"Hochzeit|Geburtstag|Firmenfeier|Fotobox-Vermietung|Sonstiges","datum":"YYYY-MM-DD","beginn":"HH:MM","ende":"HH:MM","location":"","locationAdresse":"","personen":"","fotobox":"nein|digital|druck","besonderheiten":"","partner1":"","partner2":""}
-Heute ist ${todayISO()}. Wenn kein Jahr genannt ist, nimm das nächste passende Datum in der Zukunft.
-Anfrage:
-"""${txt}"""`, true);
-      const j = JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1));
-      const e = newEvent({
-        typ: TYPEN.includes(j.typ) ? j.typ : "Sonstiges", datum: /^\d{4}-\d\d-\d\d$/.test(j.datum) ? j.datum : "", beginn: /^\d\d:\d\d$/.test(j.beginn) ? j.beginn : "", ende: /^\d\d:\d\d$/.test(j.ende) ? j.ende : "",
-        location: j.location || "", locationAdresse: j.locationAdresse || "", personen: String(j.personen || "").replace(/\D/g, ""), besonderheiten: j.besonderheiten || "",
-        notizen: "Original-Anfrage:\n" + txt
-      });
-      Object.assign(e.kunde, { vorname: j.vorname || "", nachname: j.nachname || "", email: j.email || "", telefon: j.telefon || "", strasse: j.strasse || "", plz: j.plz || "", ort: j.ort || "" });
-      if (["digital", "druck"].includes(j.fotobox)) e.leistungen.fotobox = j.fotobox;
-      if (e.typ === "Fotobox-Vermietung") { e.leistungen.dj = false; e.leistungen.technik = false; if (e.leistungen.fotobox === "nein") e.leistungen.fotobox = "digital"; }
-      Object.assign(e.hochzeit, { partner1: j.partner1 || "", partner2: j.partner2 || "" });
-      e.verlauf = [{ datum: todayISO(), text: "Anfrage per KI aus Nachricht angelegt" }];
-      DB.events.push(e); save(); closeModal(); toast("Anfrage angelegt – bitte kurz prüfen"); go("#/event/" + e.id);
-    } catch (err) { $("#mOut").innerHTML = `<div class="note">${esc(err.message)}</div>`; }
+    try { const e = await anfrageAusText(txt); closeModal(); toast("Anfrage angelegt – bitte kurz prüfen"); go("#/event/" + e.id); }
+    catch (err) { $("#mOut").innerHTML = `<div class="note">${esc(err.message)}</div>`; }
   };
+}
+
+/* ---------- Postfach (Hotmail) ---------- */
+let MAILS = null;
+async function postfach() {
+  DB.mail ||= { imported: {}, ignored: {}, klass: {} };
+  const st = await fetch("/api/ms/status").then(r => r.json());
+  const since = window._since || addDays(todayISO(), -90);
+  app.innerHTML = `<div class="head"><div><h1>Postfach</h1><p class="sub">Anfragen aus ${esc(st.account || "deinem Hotmail-Postfach")} direkt übernehmen.</p></div>
+  ${st.connected ? `<div class="row"><label class="small muted" style="margin:0">Mails seit</label><input type="date" id="since" value="${since}" style="width:160px"><button class="btn" id="load">↻ Abrufen</button><button class="btn primary" id="auto">✨ Alle mit KI prüfen</button></div>` : ""}</div>
+  ${st.connected ? `<div class="card" style="padding:6px 10px" id="mlist"><div class="empty">Klick auf „Abrufen“.</div></div>` : `<div class="card"><h2>Noch nicht verbunden</h2><p>Verbinde dein Hotmail-Postfach einmalig unter <a href="#/einstellungen">Einstellungen → Hotmail</a>.</p></div>`}`;
+  if (!st.connected) return;
+  const list = () => {
+    const box = $("#mlist"); if (!box) return;
+    if (!MAILS) return;
+    const rows = MAILS.filter(m => !DB.mail.ignored[m.id]);
+    box.innerHTML = rows.length ? `<table><tr><th>Datum</th><th>Von</th><th>Betreff</th><th>KI</th><th></th></tr>${rows.map(m => {
+      const ev = DB.mail.imported[m.id] && getEv(DB.mail.imported[m.id]); const k = DB.mail.klass[m.id];
+      return `<tr><td class="small">${fmtDate(m.received.slice(0, 10))}</td><td><strong>${esc(m.fromName || m.from)}</strong><div class="small muted">${esc(m.from)}</div></td>
+      <td><a href="#" data-show="${esc(m.id)}">${esc(m.subject)}</a><div class="small muted">${esc(m.preview)}</div></td>
+      <td class="small">${k === true ? "🎉 Anfrage" : k === false ? "<span class='muted'>keine Anfrage</span>" : ""}</td>
+      <td class="right">${ev ? `<a class="btn small" href="#/event/${ev.id}">Öffnen ›</a>` : `<div class="row" style="justify-content:flex-end"><button class="btn small primary" data-imp="${esc(m.id)}">Übernehmen</button><button class="btn small" data-ign="${esc(m.id)}">Ausblenden</button></div>`}</td></tr>`; }).join("")}</table>` : `<div class="empty">Keine Mails im Zeitraum</div>`;
+    $$("[data-imp]", box).forEach(b => b.onclick = () => importMail(MAILS.find(m => m.id === b.dataset.imp), b));
+    $$("[data-ign]", box).forEach(b => b.onclick = () => { DB.mail.ignored[b.dataset.ign] = true; save(); list(); });
+    $$("[data-show]", box).forEach(a => a.onclick = ev => { ev.preventDefault(); const m = MAILS.find(x => x.id === a.dataset.show); modal(`<h2>${esc(m.subject)}</h2><p class="small muted">${esc(m.fromName)} &lt;${esc(m.from)}&gt; · ${fmtDate(m.received.slice(0, 10))}</p><div class="tpl">${esc(m.text)}</div><div class="row"><button class="btn" id="mClose">Schließen</button></div>`); $("#mClose").onclick = closeModal; });
+  };
+  const importMail = async (m, btn) => {
+    btn && (btn.textContent = "KI liest …", btn.disabled = true);
+    try { const e = await anfrageAusText(`Betreff: ${m.subject}\n\n${m.text}`, m); DB.mail.imported[m.id] = e.id; save(); list(); toast(`${kundeName(e)} übernommen`); }
+    catch (err) { toast(err.message); btn && (btn.textContent = "Übernehmen", btn.disabled = false); }
+  };
+  const load = async () => {
+    window._since = $("#since").value;
+    $("#mlist").innerHTML = `<div class="empty">Lade Mails …</div>`;
+    const r = await fetch("/api/ms/messages?since=" + window._since).then(r => r.json());
+    if (r.error) { $("#mlist").innerHTML = `<div class="note">${esc(r.error)}</div>`; return; }
+    MAILS = r.messages; list();
+  };
+  $("#load").onclick = load;
+  $("#auto").onclick = async () => {
+    if (!MAILS) await load();
+    const todo = MAILS.filter(m => !DB.mail.imported[m.id] && !DB.mail.ignored[m.id] && DB.mail.klass[m.id] === undefined);
+    let n = 0, neu = 0;
+    for (const m of todo) {
+      $("#auto").textContent = `Prüfe ${++n}/${todo.length} …`;
+      try {
+        const a = await ollama(`Ist diese E-Mail eine Anfrage an einen DJ oder eine Fotobox-Vermietung (Buchung, Preisanfrage, Verfügbarkeit für eine Feier)? Antworte NUR mit JSON {"anfrage": true} oder {"anfrage": false}.\nBetreff: ${m.subject}\nVon: ${m.from}\n${m.text.slice(0, 2500)}`, true);
+        DB.mail.klass[m.id] = /true/.test(a);
+        if (DB.mail.klass[m.id]) { await importMail(m); neu++; }
+      } catch (err) { toast(err.message); break; }
+      save(); list();
+    }
+    $("#auto").textContent = "✨ Alle mit KI prüfen"; toast(`${neu} neue Anfrage(n) übernommen`);
+  };
+  if (MAILS) list(); else load();
 }
 
 /* ---------- Modal ---------- */
