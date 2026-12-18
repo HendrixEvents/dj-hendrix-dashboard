@@ -566,27 +566,78 @@ function tabRechnung(ev, el) {
 }
 
 /* ---------- Kalender ---------- */
-function kalender(ym) {
+const TYP_FARBE = { "Hochzeit": "#c2547a", "Geburtstag": "#3d7be0", "Firmenfeier": "#5b6474", "Fotobox-Vermietung": "#b8873b", "Sonstiges": "#2f9e7a" };
+const isoOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+function evChip(e, kurz) {
+  const c = TYP_FARBE[e.typ] || "#888", fest = ["Gebucht", "Erledigt"].includes(e.status);
+  return `<span class="ev" data-id="${e.id}" title="${esc(e.typ)} · ${esc(kundeName(e))} · ${esc(STATUS_LABEL[e.status])}${e.location ? " · " + esc(e.location) : ""}"
+    style="background:${fest ? c : "#fff"};color:${fest ? "#fff" : c};border:1.5px ${fest ? "solid" : "dashed"} ${c}">${kurz ? "" : esc(e.beginn || "") + " "}${esc(kundeName(e))}${e.leistungen?.fotobox !== "nein" ? " 📸" : ""}</span>`;
+}
+function kalender(a, b) {
   const now = new Date();
-  let [y, m] = (ym || `${now.getFullYear()}-${now.getMonth() + 1}`).split("-").map(Number);
-  const first = new Date(y, m - 1, 1), start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7));
-  const prev = m === 1 ? `${y - 1}-12` : `${y}-${m - 1}`, next = m === 12 ? `${y + 1}-1` : `${y}-${m + 1}`;
-  const byDay = {}; DB.events.filter(e => e.datum && e.status !== "Abgesagt").forEach(e => (byDay[e.datum] ||= []).push(e));
-  let cells = "";
-  for (let i = 0; i < 42; i++) {
-    const d = new Date(start); d.setDate(start.getDate() + i);
-    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    cells += `<div class="day ${d.getMonth() !== m - 1 ? "other" : ""} ${iso === todayISO() ? "today" : ""}" data-day="${iso}"><strong>${d.getDate()}</strong>
-    ${(byDay[iso] || []).map(e => `<span class="ev ${e.status}" data-id="${e.id}" title="${esc(e.notizen)}">${esc(e.beginn || "")} ${esc(kundeName(e))}</span>`).join("")}</div>`;
+  const view = ["jahr", "liste"].includes(a) ? a : "monat";
+  const kalEvents = DB.events.filter(e => e.datum && e.status !== "Abgesagt");
+  const legende = `<div class="row small" style="margin:0 0 14px;gap:14px">${Object.entries(TYP_FARBE).map(([t, c]) => `<span><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${c};margin-right:4px"></span>${t}</span>`).join("")}
+    <span class="muted">· ausgefüllt = gebucht, gestrichelt = noch offen</span></div>`;
+  const tabs = `<div class="pipeline" style="margin:0">${[["monat", "Monat", "#/kalender"], ["jahr", "Jahr", `#/kalender/jahr/${now.getFullYear()}`], ["liste", "Liste", "#/kalender/liste"]].map(([k, l, h]) => `<button class="${view === k ? "on" : ""}" data-h="${h}">${l}</button>`).join("")}</div>`;
+  let body = "", nav = "";
+  if (view === "monat") {
+    let [y, m] = (a || `${now.getFullYear()}-${now.getMonth() + 1}`).split("-").map(Number);
+    const first = new Date(y, m - 1, 1), start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7));
+    const prev = m === 1 ? `${y - 1}-12` : `${y}-${m - 1}`, next = m === 12 ? `${y + 1}-1` : `${y}-${m + 1}`;
+    const byDay = {}; kalEvents.forEach(e => (byDay[e.datum] ||= []).push(e));
+    let cells = "";
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(start); d.setDate(start.getDate() + i); const iso = isoOf(d);
+      cells += `<div class="day ${d.getMonth() !== m - 1 ? "other" : ""} ${iso === todayISO() ? "today" : ""}" data-day="${iso}"><strong>${d.getDate()}</strong>${(byDay[iso] || []).map(e => evChip(e)).join("")}</div>`;
+    }
+    const n = kalEvents.filter(e => e.datum.startsWith(`${y}-${String(m).padStart(2, "0")}`)).length;
+    nav = `<a class="btn" href="#/kalender/${prev}">‹</a><strong style="min-width:170px;text-align:center">${first.toLocaleDateString("de-DE", { month: "long", year: "numeric" })} <span class="muted small">(${n})</span></strong><a class="btn" href="#/kalender/${next}">›</a><a class="btn small" href="#/kalender">Heute</a>`;
+    body = `<div class="cal">${["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map(d => `<div class="dow">${d}</div>`).join("")}${cells}</div>`;
+  } else if (view === "jahr") {
+    const y = Number(b) || now.getFullYear();
+    const byDay = {}; kalEvents.forEach(e => (byDay[e.datum] ||= []).push(e));
+    const yearEvents = kalEvents.filter(e => e.datum.startsWith(y + "-"));
+    const months = [];
+    for (let m = 0; m < 12; m++) {
+      const first = new Date(y, m, 1), off = (first.getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate();
+      let cells = "<span></span>".repeat(off);
+      for (let d = 1; d <= days; d++) {
+        const iso = isoOf(new Date(y, m, d)), evs = byDay[iso] || [];
+        const e = evs[0], c = e ? TYP_FARBE[e.typ] || "#888" : "", fest = e && ["Gebucht", "Erledigt"].includes(e.status);
+        cells += `<span class="yd${iso === todayISO() ? " t" : ""}${e ? " has" : ""}" ${e ? `data-id="${e.id}" title="${evs.map(x => esc(x.typ + ": " + kundeName(x))).join(" | ")}" style="background:${fest ? c : "#fff"};color:${fest ? "#fff" : c};border-color:${c}"` : ""}>${d}</span>`;
+      }
+      const cnt = yearEvents.filter(e => Number(e.datum.slice(5, 7)) === m + 1).length;
+      months.push(`<div class="card ym"><a href="#/kalender/${y}-${m + 1}" class="ymh"><strong>${first.toLocaleDateString("de-DE", { month: "long" })}</strong>${cnt ? `<span class="badge b-Gebucht">${cnt}</span>` : ""}</a>
+        <div class="ygrid">${["M", "D", "M", "D", "F", "S", "S"].map(x => `<span class="muted">${x}</span>`).join("")}${cells}</div></div>`);
+    }
+    const geb = yearEvents.filter(e => ["Gebucht", "Erledigt"].includes(e.status));
+    nav = `<a class="btn" href="#/kalender/jahr/${y - 1}">‹</a><strong style="min-width:90px;text-align:center">${y}</strong><a class="btn" href="#/kalender/jahr/${y + 1}">›</a>`;
+    body = `<div class="grid g4" style="margin-bottom:16px"><div class="card"><div class="small muted">Events ${y}</div><div style="font-size:26px;font-weight:700">${yearEvents.length}</div></div>
+      <div class="card"><div class="small muted">Davon gebucht</div><div style="font-size:26px;font-weight:700">${geb.length}</div></div>
+      <div class="card"><div class="small muted">Hochzeiten</div><div style="font-size:26px;font-weight:700">${yearEvents.filter(e => e.typ === "Hochzeit").length}</div></div>
+      <div class="card"><div class="small muted">Umsatz gebucht</div><div style="font-size:26px;font-weight:700">${eur(geb.reduce((s, e) => s + summe(e), 0))}</div></div></div>
+      <div class="ycal">${months.join("")}</div>`;
+  } else {
+    const ab = todayISO();
+    const list = kalEvents.filter(e => e.datum >= ab).sort((x, y) => x.datum.localeCompare(y.datum));
+    const groups = {};
+    list.forEach(e => (groups[e.datum.slice(0, 7)] ||= []).push(e));
+    nav = `<span class="muted small">${list.length} kommende Events</span>`;
+    body = Object.entries(groups).map(([ym, evs]) => `<h3>${new Date(ym + "-01T12:00").toLocaleDateString("de-DE", { month: "long", year: "numeric" })} <span class="muted small">(${evs.length})</span></h3>
+      <div class="card" style="padding:4px 16px">${evs.map(e => `<div class="list-item" data-id="${e.id}"><div class="row" style="flex-wrap:nowrap">
+      <div class="date-chip" style="background:${TYP_FARBE[e.typ]}22;color:${TYP_FARBE[e.typ]}">${new Date(e.datum + "T12:00").getDate()}<small>${new Date(e.datum + "T12:00").toLocaleDateString("de-DE", { weekday: "short" })}</small></div>
+      <div><strong>${esc(e.typ)}: ${esc(kundeName(e))}</strong><div class="small muted">${esc(e.location || "Ort offen")}${e.beginn ? " · " + esc(e.beginn) + (e.ende ? "–" + esc(e.ende) : "") + " Uhr" : ""}${e.personen ? " · " + esc(e.personen) + " Gäste" : ""}${e.leistungen?.fotobox !== "nein" ? " · 📸 Fotobox" : ""}</div></div></div>
+      <div class="right">${badge(e.status)}<div class="small muted" style="margin-top:4px">noch ${daysUntil(e.datum)} Tage</div></div></div>`).join("")}</div>`).join("") || `<div class="card empty">Keine kommenden Events</div>`;
   }
   const feed = `${location.origin}/calendar.ics`;
-  app.innerHTML = `<div class="head"><div><h1>Kalender</h1><p class="sub">Grün = gebucht, lila = noch offen. Doppelklick auf einen Tag legt eine Anfrage an.</p></div>
-  <div class="row"><a class="btn" href="#/kalender/${prev}">‹</a><strong style="min-width:150px;text-align:center">${first.toLocaleDateString("de-DE", { month: "long", year: "numeric" })}</strong><a class="btn" href="#/kalender/${next}">›</a></div></div>
-  <div class="cal">${["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map(d => `<div class="dow">${d}</div>`).join("")}${cells}</div>
+  app.innerHTML = `<div class="head"><div><h1>Kalender</h1><p class="sub">${view === "monat" ? "Klick auf ein Event öffnet es, Doppelklick auf einen Tag legt eine Anfrage an." : view === "jahr" ? "Jahresüberblick: farbige Tage haben Events. Klick auf einen Monat öffnet ihn." : "Alle kommenden Events nach Monaten."}</p></div>
+  <div class="row">${tabs}${nav}</div></div>${legende}${body}
   <div class="card" style="margin-top:18px"><h2>In Apple Kalender anzeigen</h2>
   <p class="small">In Apple Kalender: <strong>Ablage → Neues Kalenderabonnement…</strong> und diese Adresse einfügen. Alle Events mit Ort und Notizen erscheinen dann dort und aktualisieren sich automatisch, solange das Dashboard läuft.</p>
   <div class="row"><code>${esc(feed)}</code><button class="btn small" id="cpFeed">Adresse kopieren</button><a class="btn small" href="/calendar.ics" download="dj-hendrix.ics">Als Datei herunterladen</a></div></div>`;
-  $$(".ev", app).forEach(e => e.onclick = ev => { ev.stopPropagation(); go("#/event/" + e.dataset.id); });
+  $$("[data-h]", app).forEach(x => x.onclick = () => go(x.dataset.h));
+  $$(".ev, .yd.has, .list-item[data-id]", app).forEach(e => e.onclick = ev => { ev.stopPropagation(); ev.preventDefault(); go("#/event/" + e.dataset.id); });
   $$(".day", app).forEach(d => d.ondblclick = () => { const e = newEvent({ datum: d.dataset.day }); DB.events.push(e); save(); go("#/event/" + e.id); });
   $("#cpFeed").onclick = () => copy(feed);
 }
