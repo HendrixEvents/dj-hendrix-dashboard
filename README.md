@@ -94,3 +94,7 @@ Nach der Hotmail-Verbindung unter **Postfach** das Startdatum z. B. auf den Jahr
 ## Hinweise
 
 - Der Mustervertrag ist eine Grundlage und ersetzt keine Rechtsberatung. Bitte einmal von einem Anwalt oder der IHK prüfen lassen, z. B. auch zur Frage des Widerrufsrechts bei Verträgen per E-Mail.
+
+## Diktieren im Erstgespräch
+
+Im Reiter „② Vorgespräch“ gibt es oben das Feld **🎙 Diktieren**. Ins Feld klicken, zweimal die Fn-Taste (🌐) drücken und erzählen. Danach „✨ In Felder übernehmen“: Die lokale KI (Ollama) trägt Name, Datum, Location, Gäste, Spielzeit, Sektempfang, Paket, Fotobox und Musik in die Felder ein. Nicht genannte Angaben bleiben leer und erscheinen weder im Angebot noch im Vertrag. Es wird nichts aufgenommen und nichts ins Internet geschickt.

@@ -39,6 +39,11 @@ async function load() {
     if (["100 € pro Stunde", "nach Absprache", ""].includes(data.settings.verlaengerung || "")) data.settings.verlaengerung = "90 € pro Stunde";
     data.katalogVersion = 3;
   }
+  if ((data.katalogVersion || 1) < 4) { // Premium: Moving Heads auf Towern
+    const pr = data.settings.katalog.find(k => k.id === "paket-premium");
+    if (pr) pr.inhalt = (pr.inhalt || []).map(x => x === "Bewegte Lichteffekte wie im Club (Moving Heads)" ? "Bewegte Lichteffekte wie im Club: Moving Heads auf Towern" : x);
+    data.katalogVersion = 4;
+  }
   if ((data.vertragVersion || 1) < d.vertragVersion) { // neuer Mustervertrag, alter bleibt als Sicherung
     if (data.vorlagen.vertrag && data.vorlagen.vertrag !== d.vorlagen.vertrag) data.vorlagen.vertragAlt = data.vorlagen.vertrag;
     data.vorlagen.vertrag = d.vorlagen.vertrag; data.vertragVersion = d.vertragVersion;
@@ -555,6 +560,10 @@ function tabVorgespraech(ev, el) {
   <div class="row"><label class="check small" style="margin:0"><input type="checkbox" id="vgTipps"${DB.settings.leitfadenTipps === false ? "" : " checked"}> Gesprächstipps zeigen</label><button class="btn small" id="vgPrint">🖨 Ablaufplan drucken</button><button class="btn small primary" id="vgDone">${ev.vorgespraech.datum ? `✓ Geführt am ${fmtDate(ev.vorgespraech.datum)}` : "Vorgespräch abgeschlossen"}</button></div></div>
   <div style="height:6px;background:var(--line,#eee);border-radius:4px;margin-top:10px"><div style="height:6px;width:${Math.round(fertig / secs.length * 100)}%;background:var(--accent);border-radius:4px"></div></div>
   <div class="small muted" style="margin-top:4px">${fertig} von ${secs.length} weiteren Themen besprochen</div></div>
+  <div class="card diktat" style="margin-bottom:16px"><h2 style="margin-top:0">🎙 Diktieren</h2>
+  <p class="small muted" style="margin:0 0 8px">Ins Feld klicken, zweimal die <strong>Fn-Taste (🌐)</strong> drücken und einfach erzählen, z. B. „Lisa und Tom Becker, Hochzeit am 12. Juni 2027 im Schloss Wolfsburg, 120 Gäste, Sektempfang ab 15 Uhr, DJ ab 18 Uhr, Fotobox mit Druck, Musik Charts und 90er“. Dann auf „In Felder übernehmen“. Was du nicht erwähnst, bleibt leer und taucht nirgends auf.</p>
+  <textarea id="vgDiktat" rows="4" placeholder="Hier diktieren oder tippen …">${esc(ev.vorgespraech.diktat || "")}</textarea>
+  <div class="row" style="margin-top:8px"><button class="btn primary" id="vgDiktatGo">✨ In Felder übernehmen</button><span id="vgDiktatInfo" class="small muted"></span></div></div>
   <div class="card" style="margin-bottom:16px"><h2 style="margin-top:0">Das Wichtigste</h2><div class="kurz">${KURZ.map(f => leitfadenFeld(ev, f)).join("")}</div>${stuetzen("paket")}</div>
   <details id="vgMehr"${DB.settings.leitfadenMehr ? " open" : ""}><summary style="cursor:pointer;margin:0 0 12px"><strong>Weitere Fragen (optional)</strong> <span class="small muted">für ein ausführliches Vorgespräch, z. B. kurz vor der Hochzeit</span></summary>
   <div class="grid g2">${secs.map(s => `<div class="card${ev.vorgespraech.done[s.id] ? " vg-done" : ""}"><div class="head"><h2 style="margin:0">${esc(s.t)}</h2><label class="check small" style="margin:0"><input type="checkbox" data-p="vorgespraech.done.${s.id}"> besprochen</label></div>
@@ -564,6 +573,17 @@ function tabVorgespraech(ev, el) {
     if (p === "paket" || p === "typ" || p.startsWith("leistungen.")) { syncLeistungen(ev); if (p === "typ") return eventPage(ev.id, "vorgespraech"); tabVorgespraech(ev, el); }
     if (p.startsWith("vorgespraech.done.")) tabVorgespraech(ev, el);
   });
+  $("#vgDiktat").oninput = e => { ev.vorgespraech.diktat = e.target.value; save(); };
+  $("#vgDiktatGo").onclick = async () => {
+    const text = $("#vgDiktat").value.trim(), info = $("#vgDiktatInfo"), btn = $("#vgDiktatGo");
+    if (!text) return toast("Erst etwas diktieren oder eintippen");
+    btn.disabled = true; info.textContent = "Die KI liest mit … (ca. 10–30 Sekunden)";
+    try {
+      const neu = diktatUebernehmen(ev, await diktatAuslesen(text));
+      ev.vorgespraech.diktat = ""; save(); eventPage(ev.id, "vorgespraech");
+      $("#vgDiktatInfo").textContent = neu.length ? "✅ Übernommen: " + neu.join(", ") + ". Bitte kurz prüfen." : "Keine passenden Angaben gefunden.";
+    } catch (e) { info.textContent = "⚠︎ " + e.message; btn.disabled = false; }
+  };
   $("#vgDone").onclick = () => {
     if (!ev.vorgespraech.datum) { ev.vorgespraech.datum = todayISO(); ev.verlauf.push({ datum: todayISO(), text: "Vorgespräch geführt" }); save(); toast("Vorgespräch gespeichert"); }
     eventPage(ev.id, "vorgespraech");
@@ -573,6 +593,53 @@ function tabVorgespraech(ev, el) {
   locationSuche(el, ev);
   $("#vgTipps").onchange = e => { DB.settings.leitfadenTipps = e.target.checked; save(); el.classList.toggle("no-tipps", !e.target.checked); };
   $("#vgPrint").onclick = () => printDoc(ablaufplanHTML(ev), `Ablaufplan ${kundeName(ev)}`);
+}
+/* --- Diktat: lokale KI verteilt den Text auf die Felder --- */
+async function diktatAuslesen(text) {
+  const prompt = `Du hilfst einem DJ. Lies die diktierte Notiz zu einer Kundenanfrage und gib NUR ein JSON-Objekt zurück.
+Heute ist ${todayISO()}. Nimm nur Angaben auf, die wirklich in der Notiz stehen. Lass alle anderen Schlüssel weg (nichts erfinden, keine leeren Werte).
+Schlüssel:
+- vorname, nachname (Hauptansprechpartner), partner2 (Vorname des Partners bei Hochzeiten), telefon, email
+- typ: genau einer von ${TYPEN.join(", ")}
+- datum: JJJJ-MM-TT (ohne Jahr: nächstes passendes Datum in der Zukunft)
+- location (Name), locationAdresse, personen (Zahl)
+- beginn, ende: Spielzeit des DJs als HH:MM
+- sektJa: "Ja" oder "Nein"; sektZeit: HH:MM
+- paket: "basis", "ambiente" oder "premium" (nur wenn der Kunde sich schon entschieden hat)
+- fotobox: "nein", "digital" (nur digitale Bilder) oder "druck" (mit Ausdrucken)
+- richtungen: Musikrichtungen und Wünsche als kurzer Text
+- notizen: alles Weitere Wichtige in einem kurzen Satz
+Notiz:
+"""${text}"""`;
+  const out = await ollama(prompt, true);
+  try { return JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1)); }
+  catch { throw new Error("Die KI-Antwort war nicht lesbar. Bitte noch einmal versuchen."); }
+}
+function diktatUebernehmen(ev, j) {
+  const neu = [], leer = v => v == null || String(v).trim() === "" || /^(null|unbekannt|keine angabe|-|–)$/i.test(String(v).trim());
+  const zeit = v => { const m = String(v).match(/(\d{1,2})(?:[:.](\d{2}))?/); return m && +m[1] < 24 ? `${m[1].padStart(2, "0")}:${m[2] || "00"}` : ""; };
+  const felder = [
+    ["vorname", "kunde.vorname", "Vorname"], ["nachname", "kunde.nachname", "Nachname"], ["partner2", "hochzeit.partner2", "Partner/in"],
+    ["telefon", "kunde.telefon", "Telefon"], ["email", "kunde.email", "E-Mail"],
+    ["typ", "typ", "Anlass", v => TYPEN.find(t => t.toLowerCase() === String(v).toLowerCase()) || ""],
+    ["datum", "datum", "Datum", v => /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ""],
+    ["location", "location", "Location"], ["locationAdresse", "locationAdresse", "Adresse"],
+    ["personen", "personen", "Gäste", v => parseInt(v) || ""],
+    ["beginn", "beginn", "DJ-Start", zeit], ["ende", "ende", "Spielzeit bis", zeit],
+    ["sektJa", "vorgespraech.sektJa", "Sektempfang", v => /^j/i.test(v) ? "Ja" : /^n/i.test(v) ? "Nein" : ""],
+    ["sektZeit", "vorgespraech.sektZeit", "Sektempfang ab", zeit],
+    ["paket", "paket", "Paket", v => ["basis", "ambiente", "premium"].includes(String(v).toLowerCase()) ? String(v).toLowerCase() : ""],
+    ["fotobox", "leistungen.fotobox", "Fotobox", v => v in FOTOBOX ? v : ""],
+    ["richtungen", "vorgespraech.richtungen", "Musik"]
+  ];
+  for (const [k, p, l, f = v => String(v).trim()] of felder) {
+    if (leer(j[k])) continue; const v = f(j[k]); if (v === "" || v == null) continue;
+    if (getP(ev, p) !== v) { setP(ev, p, v); neu.push(l); }
+  }
+  if (j.sektZeit && !leer(j.sektZeit) && !ev.vorgespraech.sektJa) ev.vorgespraech.sektJa = "Ja";
+  if (!leer(j.notizen) && !(ev.notizen || "").includes(String(j.notizen).trim())) { ev.notizen = [ev.notizen, String(j.notizen).trim()].filter(Boolean).join("\n"); neu.push("Notiz"); }
+  if (neu.length) { syncLeistungen(ev); ev.verlauf ||= []; ev.verlauf.push({ datum: todayISO(), text: "Diktat übernommen: " + neu.join(", ") }); save(); }
+  return neu;
 }
 function ablaufplanHTML(ev) {
   const wert = (p, typ) => {
@@ -756,7 +823,7 @@ function angebotHTML(ev) {
   if (mitPaketen(ev)) return `<div class="page">${letterHead(ev)}
   <h1>Angebot ${esc(ev.angebot.nr)}</h1><div class="meta">Datum: ${fmtDate(ev.angebot.datum)} · gültig bis ${fmtDate(addDays(ev.angebot.datum, DB.settings.angebotGueltigTage))}</div>
   <p style="margin-top:14px">Hallo ${esc(ev.kunde.vorname || "")},<br>vielen Dank für das nette Gespräch! Wie besprochen bekommst du hier meine drei Pakete. Such dir einfach aus, was am besten zu euch passt.</p>
-  <p class="meta"><strong>${esc(ev.typ)}</strong> am ${fmtDate(ev.datum)}${ev.beginn ? `, ${esc(ev.beginn)}–${esc(ev.ende || "open end")} Uhr` : ""}${ev.location ? `, ${esc(ev.location)}` : ""}${ev.personen ? `, ca. ${esc(ev.personen)} Gäste` : ""}</p>
+  <p class="meta"><strong>${esc(ev.typ)}</strong>${ev.datum ? " am " + fmtDate(ev.datum) : ""}${ev.beginn ? `, ${esc(ev.beginn)}–${esc(ev.ende || "open end")} Uhr` : ""}${ev.location ? `, ${esc(ev.location)}` : ""}${ev.personen ? `, ca. ${esc(ev.personen)} Gäste` : ""}</p>
   ${paketVergleichHTML(ev)}
   ${DB.settings.kleinunternehmer ? "<p>Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.</p>" : ""}
   <p>Bei Buchung wird eine Anzahlung von ${DB.settings.anzahlungProzent} % fällig, der Restbetrag bis ${DB.settings.restFaelligTageVorher} Tage vor der Veranstaltung. Sag mir einfach, welches Paket du möchtest, dann schicke ich dir den Vertrag.</p>
@@ -765,7 +832,7 @@ function angebotHTML(ev) {
   if (ev.typ === "Fotobox-Vermietung" && !ev.leistungen.dj) return `<div class="page">${letterHead(ev)}
   <h1>Angebot ${esc(ev.angebot.nr)}</h1><div class="meta">Datum: ${fmtDate(ev.angebot.datum)} · gültig bis ${fmtDate(addDays(ev.angebot.datum, DB.settings.angebotGueltigTage))}</div>
   <p style="margin-top:14px">Hallo ${esc(ev.kunde.vorname || "")},<br>vielen Dank für deine Anfrage zur Fotobox! Hier sind beide Varianten, such dir einfach die passende aus.</p>
-  <p class="meta"><strong>Fotobox</strong> am ${fmtDate(ev.datum)}${ev.location ? `, ${esc(ev.location)}` : ""}${ev.personen ? `, ca. ${esc(ev.personen)} Gäste` : ""}</p>
+  <p class="meta"><strong>Fotobox</strong>${ev.datum ? " am " + fmtDate(ev.datum) : ""}${ev.location ? `, ${esc(ev.location)}` : ""}${ev.personen ? `, ca. ${esc(ev.personen)} Gäste` : ""}</p>
   ${fotoboxHTML(false)}
   <p class="meta">🎁 Tipp: Mit einem DJ-Paket dazu sind Requisiten, Hintergründe und das Drucklayout gratis.</p>
   ${DB.settings.kleinunternehmer ? "<p>Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.</p>" : ""}
@@ -775,7 +842,7 @@ function angebotHTML(ev) {
   return `<div class="page">${letterHead(ev)}
   <h1>Angebot ${esc(ev.angebot.nr)}</h1><div class="meta">Datum: ${fmtDate(ev.angebot.datum)} · gültig bis ${fmtDate(addDays(ev.angebot.datum, DB.settings.angebotGueltigTage))}</div>
   <p style="margin-top:14px">Hallo ${esc(ev.kunde.vorname || "")},<br>vielen Dank für deine Anfrage. Gerne biete ich dir folgende Leistungen an:</p>
-  <p class="meta"><strong>${esc(ev.typ)}</strong> am ${fmtDate(ev.datum)}${ev.beginn ? `, ${esc(ev.beginn)}–${esc(ev.ende || "open end")} Uhr` : ""}${ev.location ? `, ${esc(ev.location)}` : ""}${ev.personen ? `, ca. ${esc(ev.personen)} Gäste` : ""}</p>
+  <p class="meta"><strong>${esc(ev.typ)}</strong>${ev.datum ? " am " + fmtDate(ev.datum) : ""}${ev.beginn ? `, ${esc(ev.beginn)}–${esc(ev.ende || "open end")} Uhr` : ""}${ev.location ? `, ${esc(ev.location)}` : ""}${ev.personen ? `, ca. ${esc(ev.personen)} Gäste` : ""}</p>
   <table><tr><th>Pos.</th><th>Leistung</th><th class="r">Menge</th><th class="r">Einzelpreis</th><th class="r">Gesamt</th></tr>
   ${ev.positionen.map((p, i) => `<tr><td style="vertical-align:top">${i + 1}</td><td>${esc(p.text)}${p.beschreibung?.length ? `<ul style="margin:3px 0 0;font-size:9.5pt;color:#444">${p.beschreibung.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</td><td class="r">${esc(p.menge || 1)}</td><td class="r">${eur(p.preis)}</td><td class="r">${p.preis == null ? "nach Absprache" : eur(p.preis * (p.menge || 1))}</td></tr>`).join("")}
   <tr class="tot"><td></td><td>Gesamtbetrag</td><td></td><td></td><td class="r">${eur(summe(ev))}</td></tr></table>
@@ -813,7 +880,12 @@ function mailto(ev, tpl) {
 }
 
 /* --- Vertrag --- */
-function vertragText(ev) { return ev.vertrag.manuell && ev.vertrag.text ? ev.vertrag.text : fill(DB.vorlagen.vertrag, ev); }
+function vertragText(ev) { return ev.vertrag.manuell && ev.vertrag.text ? ev.vertrag.text : ohneLeere(fill(DB.vorlagen.vertrag, ev)); }
+// Angaben, die (noch) nicht besprochen sind, erscheinen nicht im Vertrag
+function ohneLeere(t) {
+  return t.replace(/, (Telefon|E-Mail) ?(?=,)/g, "").replace(/\*\*, –,/g, "**,").replace(/, –(?=,|$)/gm, "")
+    .replace(/^(Gäste \(ca\.\)|Ort|Besonderheiten|Datum|Spielzeit|Art der Veranstaltung): *(–|keine)? *$\n?/gm, "");
+}
 function fehlendeAngaben(ev) {
   return [!ev.kunde.nachname && "Name", !(ev.kunde.strasse && ev.kunde.plz) && "Anschrift des Kunden", !ev.kunde.email && "E-Mail", !ev.datum && "Datum", !ev.beginn && "Beginn", !ev.location && "Location", !summe(ev) && "Preise im Angebot", ev.positionen.some(p => p.preis == null || p.preis === "") && "Preise bei allen Positionen"].filter(Boolean);
 }

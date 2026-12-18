@@ -3,7 +3,7 @@
 window.DEFAULTS = {
   version: 1,
   vertragVersion: 4,
-  katalogVersion: 3,
+  katalogVersion: 4,
   settings: {
     firma: {
       name: "DJ Hendrix", inhaber: "", strasse: "Hoffmann-von-Fallersleben-Straße 4b",
@@ -25,7 +25,7 @@ window.DEFAULTS = {
     katalog: [
       { id: "paket-basis", name: "DJ-Paket Basis", preis: 1250, inhalt: ["Spielzeit 18 bis 2 Uhr", "Professionelle Tonanlage mit Funkmikrofon", "Licht für die Tanzfläche (LED-Bars)", "Hintergrundmusik beim Essen", "Persönliches Vorgespräch mit Musikwünschen und Ablaufplanung", "Auf- und Abbau, Anfahrt"] },
       { id: "paket-ambiente", name: "DJ-Paket Ambiente", preis: 1500, inhalt: ["Alles aus dem Paket Basis", "Raumbeleuchtung in euren Hochzeitsfarben (Ambientebeleuchtung)", "Eigene Box für den Sektempfang: ihr verbindet euer Handy und spielt eure Musik ab", "Zweites Funkmikrofon für Reden"] },
-      { id: "paket-premium", name: "DJ-Paket Premium", preis: 1900, inhalt: ["Alles aus dem Paket Ambiente", "2 Stunden DJ-Musik beim Sektempfang inklusive", "Bewegte Lichteffekte wie im Club (Moving Heads)", "LED-Tubes als Bühnenbild und Eyecatcher"] },
+      { id: "paket-premium", name: "DJ-Paket Premium", preis: 1900, inhalt: ["Alles aus dem Paket Ambiente", "2 Stunden DJ-Musik beim Sektempfang inklusive", "Bewegte Lichteffekte wie im Club: Moving Heads auf Towern", "LED-Tubes als Bühnenbild und Eyecatcher"] },
       { id: "dj-hochzeit", name: "DJ-Paket Hochzeit (inkl. Ton- und Lichttechnik)", preis: null },
       { id: "dj-privat", name: "DJ-Paket Geburtstag / Privatfeier (inkl. Ton- und Lichttechnik)", preis: null },
       { id: "dj-firma", name: "DJ-Paket Firmenfeier (inkl. Ton- und Lichttechnik)", preis: null },
