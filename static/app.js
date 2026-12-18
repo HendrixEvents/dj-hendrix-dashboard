@@ -200,13 +200,14 @@ function eventsPage(filter) {
     .filter(e => !q || JSON.stringify([e.kunde, e.location, e.typ, e.notizen]).toLowerCase().includes(q))
     .sort((a, b) => (a.datum || "9999").localeCompare(b.datum || "9999"));
   app.innerHTML = `<div class="head"><div><h1>Anfragen &amp; Events</h1><p class="sub">Alle Kunden und Veranstaltungen an einem Ort.</p></div>
-  <div class="row"><button class="btn" id="aiBtn">✨ E-Mail-Anfrage einfügen</button><button class="btn primary" id="newBtn">+ Neue Anfrage</button></div></div>
+  <div class="row"><label class="btn">⤓ Termine importieren<input type="file" id="termImp" accept=".json" class="hidden"></label><button class="btn" id="aiBtn">✨ E-Mail-Anfrage einfügen</button><button class="btn primary" id="newBtn">+ Neue Anfrage</button></div></div>
   <div class="row" style="margin-bottom:14px"><div class="pipeline">${["alle", ...STATUS].map(s => `<button class="${s === filter ? "on" : ""}" data-s="${s}">${s === "alle" ? "Alle" : STATUS_LABEL[s]} (${s === "alle" ? DB.events.length : DB.events.filter(e => e.status === s).length})</button>`).join("")}</div>
   <input id="q" placeholder="Suchen: Name, Ort …" style="max-width:260px;margin-left:auto" value="${esc(window._q || "")}"></div>
   <div class="card" style="padding:6px 10px">${list.length ? `<table><tr><th>Datum</th><th>Kunde</th><th>Art</th><th>Ort</th><th>Betrag</th><th>Status</th></tr>
   ${list.map(e => `<tr class="click" data-id="${e.id}"><td>${fmtDate(e.datum)}</td><td><strong>${esc(kundeName(e))}</strong>${e.neu ? ' <span class="badge b-Anfrage">neu</span>' : ""}<div class="small muted">${esc(e.kunde.telefon || e.kunde.email || "")}</div></td><td>${esc(e.typ)}${e.leistungen.fotobox !== "nein" ? " 📸" : ""}</td><td>${esc(e.location || "–")}</td><td>${summe(e) ? eur(summe(e)) : "–"}</td><td>${badge(e.status)}</td></tr>`).join("")}</table>` : `<div class="empty">Keine Einträge</div>`}</div>`;
   $$(".pipeline button", app).forEach(b => b.onclick = () => go("#/events/" + b.dataset.s));
   $$("tr[data-id]", app).forEach(r => r.onclick = () => go("#/event/" + r.dataset.id));
+  $("#termImp").onchange = e => termineImportieren(e.target.files[0]);
   $("#q").oninput = e => { window._q = e.target.value; clearTimeout(window._qt); window._qt = setTimeout(() => { eventsPage(filter); $("#q").focus(); $("#q").setSelectionRange(99, 99); }, 250); };
   $("#newBtn").onclick = () => { const e = newEvent(); DB.events.push(e); save(); go("#/event/" + e.id); };
   $("#aiBtn").onclick = aiImport;
@@ -689,7 +690,7 @@ async function einstellungen() {
   $("#katAdd").onclick = () => { S.katalog.push({ id: uid(), name: "Neue Leistung", preis: null }); save(); einstellungen(); };
   $$("[data-kdel]", app).forEach(b => b.onclick = () => { S.katalog.splice(b.dataset.kdel, 1); save(); einstellungen(); });
   $("#exp").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(DB, null, 1)], { type: "application/json" })); a.download = `dj-hendrix-sicherung-${todayISO()}.json`; a.click(); };
-  $("#imp").onchange = e => { const f = e.target.files[0]; if (!f) return; f.text().then(t => { if (!confirm("Alle aktuellen Daten durch die Sicherung ersetzen?")) return; DB = JSON.parse(t); save(true).then(() => location.reload()); }); };
+  $("#imp").onchange = e => { const f = e.target.files[0]; if (!f) return; f.text().then(t => { if (JSON.parse(t).format === "dj-hendrix-dashboard/events") return termineImportieren(f); if (!confirm("Alle aktuellen Daten durch die Sicherung ersetzen?")) return; DB = JSON.parse(t); save(true).then(() => location.reload()); }); };
   setupIntegrations();
   const r = await fetch("/api/ollama/models").then(r => r.json()).catch(() => ({ models: [] }));
   const sel = $("#model"); if (!sel) return;
@@ -778,6 +779,30 @@ Anfrage:
   e.antwort = { status: "fertig", text: txt.trim(), datum: todayISO() }; save();
   return e.antwort.text;
 }
+// Termine aus einer Importdatei ({format: "dj-hendrix-dashboard/events", events: [...]}) hinzufügen.
+// Vorhandene Einträge bleiben unverändert; schon importierte oder gleiche Termine werden übersprungen.
+async function termineImportieren(file) {
+  if (!file) return;
+  let data;
+  try { data = JSON.parse(await file.text()); } catch { return toast("Die Datei konnte nicht gelesen werden"); }
+  if (data.format !== "dj-hendrix-dashboard/events" || !Array.isArray(data.events)) return toast("Das ist keine Termin-Importdatei");
+  const key = e => `${e.datum}|${kundeName(e).toLowerCase()}`;
+  const have = new Set(DB.events.flatMap(e => [e.id, key(e)]));
+  const neu = data.events.filter(e => !have.has(e.id) && !have.has(key(e)));
+  const skip = data.events.length - neu.length;
+  if (!neu.length) return toast("Alle Termine sind schon im Dashboard");
+  if (!confirm(`${neu.length} Termine ins Dashboard übernehmen?${skip ? ` (${skip} sind schon vorhanden und werden übersprungen)` : ""}`)) return;
+  for (const e of neu) {
+    const base = newEvent();
+    DB.events.push({ ...base, ...e, kunde: { ...base.kunde, ...e.kunde }, leistungen: { ...base.leistungen, ...e.leistungen },
+      hochzeit: { ...base.hochzeit, ...e.hochzeit }, zahlung: { ...base.zahlung, ...e.zahlung },
+      vertrag: { ...base.vertrag, manuell: false, text: "", ...e.vertrag }, positionen: e.positionen || [], verlauf: e.verlauf || base.verlauf });
+  }
+  await save(true);
+  toast(`${neu.length} Termine übernommen`);
+  if (location.hash.startsWith("#/events")) route(); else go("#/events");
+}
+
 function aiImport() {
   modal(`<h2>✨ E-Mail-Anfrage einfügen</h2><p class="small muted">Kopiere die Anfrage aus deinem Postfach (oder eine WhatsApp-Nachricht) hier hinein. Die lokale KI liest Name, Datum, Ort usw. heraus, legt die Anfrage samt Angebot an und schreibt dir eine persönliche Antwort vor. Nichts verlässt deinen Mac.</p>
   <textarea id="mailTxt" rows="12" placeholder="Hallo, wir heiraten am 14.06.2027 in der Scheune XY in Gifhorn …"></textarea>
