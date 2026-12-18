@@ -21,6 +21,10 @@ async function load() {
   data.settings = { ...structuredClone(d.settings), ...data.settings, firma: { ...d.settings.firma, ...(data.settings.firma || {}) } };
   data.vorlagen = { ...structuredClone(d.vorlagen), ...(data.vorlagen || {}) };
   data.events ||= []; data.counters ||= {};
+  if ((data.vertragVersion || 1) < d.vertragVersion) { // neuer Mustervertrag, alter bleibt als Sicherung
+    if (data.vorlagen.vertrag && data.vorlagen.vertrag !== d.vorlagen.vertrag) data.vorlagen.vertragAlt = data.vorlagen.vertrag;
+    data.vorlagen.vertrag = d.vorlagen.vertrag; data.vertragVersion = d.vertragVersion;
+  }
   DB = data;
   await save(true);
 }
@@ -98,7 +102,8 @@ function vars(ev) {
     "leistungen": (ev?.positionen || []).map(p => `- ${p.text}${Number(p.menge) > 1 ? ` (${p.menge}×)` : ""}`).join("\n") || "- DJ-Leistung inkl. Ton- und Lichttechnik",
     "summe": eur(summe(ev || {})), "anzahlung": eur(anzahlungBetrag(ev || {})), "anzahlung.faellig": fmtDate(anzahlungFaellig(ev || {})),
     "rest": eur(summe(ev || {}) - anzahlungBetrag(ev || {})), "rest.faellig": ev?.datum ? fmtDate(restFaellig(ev)) : "7 Tage vor der Veranstaltung",
-    "verlaengerung": DB.settings.verlaengerung, "angebot.nr": ev?.angebot?.nr || "", "angebot.gueltig": fmtDate(addDays(ev?.angebot?.datum, DB.settings.angebotGueltigTage)),
+    "verlaengerung": DB.settings.verlaengerung, "verlaengerung.satz": (() => { const n = parseFloat(String(DB.settings.verlaengerung).replace(",", ".")); return isNaN(n) ? "gesondert vereinbart" : `mit ${eur(n)} je angefangener Stunde berechnet`; })(),
+    "firma.inhaber.klammer": f.inhaber ? ` (Inh. ${f.inhaber})` : "", "event.ansprechpartner": ev?.hochzeit?.ansprechpartner || "wird im Vorgespräch festgelegt", "angebot.nr": ev?.angebot?.nr || "(noch ohne Nummer)", "angebot.gueltig": fmtDate(addDays(ev?.angebot?.datum, DB.settings.angebotGueltigTage)),
     "ust.hinweis": DB.settings.kleinunternehmer ? "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet." : "",
     "fotobox.text": fbText, "heute": fmtDate(todayISO()), "_fotobox": fb !== "nein", "_hochzeit": ev?.typ === "Hochzeit"
   };
@@ -115,7 +120,7 @@ function route() {
   const [r, id, tab] = (location.hash.replace(/^#\/?/, "") || "dashboard").split("/");
   $$("#nav a").forEach(a => a.classList.toggle("active", a.dataset.r === r || (r === "event" && a.dataset.r === "events")));
   (routes[r] || dashboard)(id, tab);
-  $("#brandLogo").src = DB.settings.logo || "";
+  $("#brandLogo").src = logoUrl();
   $("#brandName").textContent = DB.settings.firma.name;
   window.scrollTo(0, 0);
 }
@@ -309,18 +314,19 @@ function pickKatalog(cb) {
 }
 
 /* --- Dokumente drucken --- */
+function logoUrl(abs) { return DB.settings.logo || (abs ? location.origin : "") + "/assets/logo-dunkel.svg"; }
 function letterHead(ev) {
   const f = DB.settings.firma, k = ev.kunde;
-  return `<div class="lh"><div>${DB.settings.logo ? `<img src="${DB.settings.logo}" class="logo">` : `<div class="fn">${esc(f.name)}</div>`}</div>
+  return `<div class="lh"><div><img src="${logoUrl(true)}" class="logo"></div>
   <div class="snd">${esc(f.name)}<br>${esc(f.strasse)}<br>${esc(f.plz)} ${esc(f.ort)}<br>${esc(f.email)}${f.telefon ? "<br>" + esc(f.telefon) : ""}<br>${esc(f.web)}</div></div>
   <div class="addr"><div class="small">${esc(f.name)} · ${esc(f.strasse)} · ${esc(f.plz)} ${esc(f.ort)}</div>${esc(kundeName(ev))}<br>${esc(k.strasse)}<br>${esc(k.plz)} ${esc(k.ort)}</div>`;
 }
 const DOC_CSS = `body{font-family:-apple-system,Helvetica,Arial,sans-serif;color:#1d2330;font-size:11pt;line-height:1.45;margin:0}
 .page{padding:18mm 20mm}.lh{display:flex;justify-content:space-between;align-items:flex-start}.logo{max-height:70px;max-width:220px}.fn{font-size:22pt;font-weight:700}
-.snd{text-align:right;font-size:9pt;color:#555}.addr{margin:14mm 0 10mm}.addr .small{font-size:7.5pt;color:#777;border-bottom:1px solid #ccc;display:inline-block;margin-bottom:4px}
+.snd{text-align:right;font-size:9pt;color:#555}.addr{margin:14mm 0 10mm}.addr .small{font-size:7.5pt;color:#777;border-bottom:1px solid #ccc;display:table;margin-bottom:4px}
 h1{font-size:17pt;margin:0 0 4px}h2{font-size:12pt;margin:16px 0 4px}table{width:100%;border-collapse:collapse;margin:14px 0}th,td{padding:7px 6px;border-bottom:1px solid #ddd;text-align:left}
 th{font-size:9pt;color:#666}.r{text-align:right}.tot td{font-weight:700;border-bottom:2px solid #333}.meta{color:#555;font-size:10pt}.foot{margin-top:18mm;font-size:8.5pt;color:#777;border-top:1px solid #ddd;padding-top:6px}
-.sig{display:flex;gap:20mm;margin-top:18mm}.sig div{flex:1;border-top:1px solid #333;padding-top:4px;font-size:9pt}ul{margin:4px 0;padding-left:18px}p{margin:6px 0}
+.sig{display:flex;gap:20mm;margin-top:6mm;page-break-inside:avoid}.sig>div{flex:1}.sig .ln{border-top:1px solid #333;padding-top:4px;font-size:9pt;margin-top:16mm}.vlogo{float:right;max-height:52px;margin:0 0 6mm 8mm}ul{margin:4px 0;padding-left:18px}p{margin:6px 0}
 @media print{.page{padding:0}@page{margin:16mm 18mm}}`;
 function angebotHTML(ev) {
   const f = DB.settings.firma;
@@ -345,13 +351,13 @@ function md(text) {
     if (list) { out.push("</ul>"); list = false; }
     if (raw.startsWith("## ")) out.push(`<h2>${l.slice(3)}</h2>`);
     else if (raw.startsWith("# ")) out.push(`<h1>${l.slice(2)}</h1>`);
-    else if (raw.trim() === "[[unterschrift]]") out.push(`<div class="sig"><div>${esc(DB.settings.firma.name)} (DJ)</div><div>Auftraggeber/in</div></div>`);
+    else if (raw.trim() === "[[unterschrift]]") out.push(`<div class="sig"><div><div class="ln">Ort, Datum</div><div class="ln">Unterschrift ${esc(DB.settings.firma.name)} (DJ)</div></div><div><div class="ln">Ort, Datum</div><div class="ln">Unterschrift Auftraggeber/in</div></div></div>`);
     else if (raw.trim()) out.push(`<p>${l}</p>`);
   }
   if (list) out.push("</ul>");
   return out.join("\n");
 }
-function vertragHTML(ev) { return `<div class="page">${md(ev.vertrag.text || fill(DB.vorlagen.vertrag, ev))}</div>`; }
+function vertragHTML(ev) { return `<div class="page"><img src="${logoUrl(true)}" class="vlogo">${md(ev.vertrag.text || fill(DB.vorlagen.vertrag, ev))}</div>`; }
 function printDoc(html, title) {
   const w = window.open("", "_blank");
   if (!w) return toast("Bitte Pop-ups für diese Seite erlauben");
@@ -369,7 +375,8 @@ function tabVertrag(ev, el) {
     el.innerHTML = `<div class="card"><div class="head"><h2>Vertrag</h2><div class="row">
     <button class="btn small" id="reset">↻ Aus Mustervertrag neu erzeugen</button></div></div>
     <div class="info">Der Vertrag wird aus deinem Mustervertrag und den Daten dieser Anfrage erzeugt. Änderungen nur für diesen Kunden kannst du direkt hier machen. Das Muster selbst änderst du unter „Vorlagen“.</div>
-    ${!ev.kunde.strasse || !ev.datum || !summe(ev) ? `<div class="note">Für einen vollständigen Vertrag fehlen noch: ${[!ev.kunde.strasse && "Anschrift des Kunden", !ev.datum && "Datum", !summe(ev) && "Preise im Angebot"].filter(Boolean).join(", ")}.</div>` : ""}
+    ${(() => { const fehlt = [!ev.kunde.nachname && "Name", !(ev.kunde.strasse && ev.kunde.plz) && "Anschrift des Kunden", !ev.kunde.email && "E-Mail", !ev.datum && "Datum", !ev.beginn && "Beginn", !ev.location && "Location", !summe(ev) && "Preise im Angebot", ev.positionen.some(p => p.preis == null || p.preis === "") && "Preise bei allen Positionen"].filter(Boolean); return fehlt.length ? `<div class="note">Für einen vollständigen Vertrag fehlen noch: ${fehlt.join(", ")}. Trag sie unter „Details“ bzw. „Angebot“ ein.</div>` : `<div class="info">✅ Alle wichtigen Angaben sind vorhanden.</div>`; })()}
+    ${ev.vertrag.text ? `<div class="note">Dieser Vertrag ist gespeichert${ev.vertrag.datum ? " (erstellt am " + fmtDate(ev.vertrag.datum) + ")" : ""}. Wenn du danach Daten oder Preise geändert hast, klick auf „Aus Mustervertrag neu erzeugen“.</div>` : ""}
     <textarea id="vt" rows="22" style="font-family:ui-monospace,Menlo,monospace;font-size:13px">${esc(ev.vertrag.text || fill(DB.vorlagen.vertrag, ev))}</textarea>
     <div class="row" style="margin-top:14px"><button class="btn primary" id="pdf">📄 Vertrag als PDF</button><button class="btn" id="mail">✉ Per E-Mail senden</button>
     <label class="check" style="margin-left:12px"><input type="checkbox" id="sig" ${ev.vertrag.unterschrieben ? "checked" : ""}> Unterschrieben zurück</label></div></div>`;
@@ -382,6 +389,7 @@ function tabVertrag(ev, el) {
   render();
 }
 function stampVertrag(ev) {
+  ensureAngebotNr(ev);
   if (!ev.vertrag.datum) { ev.vertrag.datum = todayISO(); ev.verlauf.push({ datum: todayISO(), text: "Vertrag erstellt" }); }
   if (!ev.vertrag.text) ev.vertrag.text = fill(DB.vorlagen.vertrag, ev);
   save();
@@ -530,13 +538,13 @@ async function einstellungen() {
   <div class="f2">${input("anzahlungProzent", "Anzahlung in %", "number")}${input("anzahlungFaelligTage", "Anzahlung fällig nach (Tagen)", "number")}</div>
   <div class="f2">${input("restFaelligTageVorher", "Rest fällig (Tage vor Event)", "number")}${input("angebotGueltigTage", "Angebot gültig (Tage)", "number")}</div>
   ${input("verlaengerung", "Verlängerungsstunde (Text oder Betrag)")}
-  <h3>Logo</h3><div class="row">${S.logo ? `<img src="${S.logo}" style="max-height:60px">` : ""}<input type="file" id="logo" accept="image/*" style="max-width:260px">${S.logo ? `<button class="btn small" id="logoDel">Entfernen</button>` : ""}</div></div>
+  <h3>Logo</h3><div class="row"><img src="${logoUrl()}" style="max-height:60px"><input type="file" id="logo" accept="image/*" style="max-width:260px">${S.logo ? `<button class="btn small" id="logoDel">Standard-Logo nutzen</button>` : ""}</div></div>
   <div class="card"><div class="head"><h2>Preisliste</h2><button class="btn small" id="katAdd">+ Position</button></div>
   <p class="small muted">Leer lassen = „nach Absprache“. Diese Preise landen automatisch in neuen Angeboten.</p>
   <table>${S.katalog.map((k, i) => `<tr><td><input data-p="katalog.${i}.name"></td><td style="width:120px"><input type="number" step="0.01" data-p="katalog.${i}.preis" placeholder="offen"></td><td style="width:40px"><button class="btn small" data-kdel="${i}">✕</button></td></tr>`).join("")}</table></div>
   <div class="card"><h2>Lokale KI (Ollama)</h2><p class="small muted">Wird für „E-Mail-Anfrage einfügen“ und KI-Nachrichten genutzt. Läuft komplett auf deinem Mac.</p>
   <label>Modell</label><select data-p="ollamaModel" id="model"><option value="">wird geladen …</option></select><div id="ollamaInfo" class="small muted"></div>
-  <h3>Datensicherung</h3><p class="small muted">Alle Daten liegen im Ordner <code>data/</code> neben der App, mit täglicher automatischer Sicherung.</p>
+  <h3>Datensicherung</h3><p class="small muted">Alle Daten liegen auf deinem Mac unter <code>~/Library/Application Support/DJ-Hendrix-Dashboard</code>, mit täglicher automatischer Sicherung. Updates der App löschen sie nicht.</p>
   <div class="row"><button class="btn small" id="exp">Sicherung herunterladen</button><label class="btn small">Sicherung einspielen<input type="file" id="imp" accept=".json" class="hidden"></label></div></div></div>`;
   bindFields(app, S);
   $("#logo").onchange = e => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { S.logo = r.result; save(); einstellungen(); route(); }; r.readAsDataURL(f); };

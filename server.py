@@ -18,7 +18,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
-DATA = Path(os.environ.get("DJ_DATA_DIR", ROOT / "data"))
+# Daten liegen außerhalb des App-Ordners, damit ein Update (neue ZIP) nichts löscht.
+DATA = Path(os.environ.get("DJ_DATA_DIR",
+            Path.home() / "Library" / "Application Support" / "DJ-Hendrix-Dashboard"))
+OLD_DATA = ROOT / "data"  # Speicherort von Version 1
 DB_FILE = DATA / "db.json"
 BACKUPS = DATA / "backups"
 PORT = int(os.environ.get("DJ_PORT", "8787"))
@@ -168,12 +171,21 @@ class Handler(SimpleHTTPRequestHandler):
         self._send(404, {"error": "not found"})
 
 
+def migrate_old_data():
+    if (OLD_DATA / "db.json").exists() and not DB_FILE.exists() and "DJ_DATA_DIR" not in os.environ:
+        DATA.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(OLD_DATA / "db.json", DB_FILE)
+        print(f"Daten aus {OLD_DATA} übernommen.")
+
+
 def main():
     DATA.mkdir(parents=True, exist_ok=True)
+    migrate_old_data()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     url = f"http://127.0.0.1:{PORT}/"
     print(f"DJ Hendrix Dashboard läuft: {url}")
     print(f"Kalender-Abo für Apple Kalender: {url}calendar.ics")
+    print(f"Deine Daten: {DATA}")
     print("Zum Beenden dieses Fenster schließen oder Ctrl+C drücken.")
     if "--no-browser" not in sys.argv:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()

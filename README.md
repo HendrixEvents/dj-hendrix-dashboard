@@ -4,13 +4,21 @@ Lokale Büro-Oberfläche für DJ Hendrix: Anfragen, Veranstaltungen, Hochzeitsde
 
 ## Starten (einmalig einrichten)
 
-1. Oben rechts auf GitHub **Code → Download ZIP** klicken und entpacken, z. B. nach `Dokumente/DJ Dashboard`.
+1. Auf GitHub **Code → Download ZIP** klicken und entpacken, z. B. nach `Dokumente/DJ Dashboard`.
 2. Im Ordner auf **„DJ Dashboard starten.command“** doppelklicken.
-   - Beim ersten Mal meldet macOS evtl. „nicht verifizierter Entwickler“: Rechtsklick auf die Datei → **Öffnen** → **Öffnen**.
-   - Falls nach Python gefragt wird: die angebotenen Entwicklerwerkzeuge installieren lassen (kostenlos von Apple).
-3. Der Browser öffnet sich mit dem Dashboard unter `http://127.0.0.1:8787`. Das Terminal-Fenster offen lassen, solange du arbeitest.
+3. **Beim ersten Mal blockiert macOS die Datei** („Apple konnte nicht überprüfen …“), weil sie nicht aus dem App Store kommt:
+   - Meldung mit **Fertig** schließen.
+   - **Systemeinstellungen → Datenschutz & Sicherheit** öffnen und nach unten scrollen.
+   - Bei „DJ Dashboard starten.command wurde blockiert“ auf **Dennoch öffnen** klicken und mit Passwort oder Touch ID bestätigen.
+   - Danach startet die Datei bei jedem Doppelklick ohne Nachfrage.
+4. Falls nach Python bzw. Entwicklerwerkzeugen gefragt wird: installieren lassen (kostenlos von Apple).
+5. Ein Terminal-Fenster zeigt `DJ Hendrix Dashboard läuft: http://127.0.0.1:8787/` und der Browser öffnet sich. **Das Terminal-Fenster offen lassen**, solange du arbeitest. Öffnet sich der Browser nicht, gib `http://127.0.0.1:8787` in Safari ein.
 
-Tipp: Die Seite im Browser als Lesezeichen speichern oder in Safari über **Ablage → Zum Dock hinzufügen** als eigene App ins Dock legen.
+Tipp: In Safari über **Ablage → Zum Dock hinzufügen** wird das Dashboard eine eigene App im Dock.
+
+## Update auf eine neue Version
+
+Neue ZIP herunterladen, entpacken und den alten App-Ordner ersetzen. Deine Daten bleiben erhalten, denn sie liegen getrennt von der App (siehe unten). Nach dem Ersetzen fragt macOS evtl. noch einmal nach „Dennoch öffnen“.
 
 ## Was die App kann
 
@@ -27,13 +35,18 @@ Tipp: Die Seite im Browser als Lesezeichen speichern oder in Safari über **Abla
 
 ## Daten und Sicherung
 
-- Alle Daten liegen in `data/db.json` im App-Ordner, mit täglicher Sicherung in `data/backups/`.
-- Der Ordner `data/` wird nie zu GitHub hochgeladen.
+- Alle Daten liegen auf deinem Mac unter `~/Library/Application Support/DJ-Hendrix-Dashboard/` (`db.json`), mit täglicher Sicherung im Unterordner `backups/`. Im Finder erreichst du den Ordner über **Gehe zu → Gehe zum Ordner …**.
+- Daten aus Version 1 (Ordner `data/` im App-Ordner) werden beim ersten Start automatisch übernommen.
+- Die Daten werden nie zu GitHub hochgeladen.
 - Unter Einstellungen kannst du eine Sicherung herunterladen und wieder einspielen.
 
 ## Lokale KI
 
 Ollama muss laufen und ein Modell geladen sein, z. B. `ollama pull llama3.1:8b` (passt gut auf ein MacBook Pro M4 Pro mit 24 GB). Das Modell wählst du unter Einstellungen.
+
+## Bestehende Anfragen aus dem Postfach
+
+Bis der automatische Abruf aus Hotmail fertig ist: jede Anfrage-Mail öffnen, Text kopieren, im Dashboard **✨ E-Mail-Anfrage einfügen** klicken, einfügen, **Auslesen und anlegen**. Die lokale KI füllt Name, Datum, Ort usw. aus, du prüfst kurz und ergänzt.
 
 ## Hinweise
 
