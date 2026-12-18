@@ -241,7 +241,7 @@ const changesHTML = r => r.changes?.length ? `<ul class="small" style="margin:6p
 async function sideUpdate(force) {
   const box = $("#sideUpd"); if (!box) return;
   const r = await updateCheck(force);
-  box.innerHTML = r?.available ? `<button class="btn small primary" id="sideUpdGo" style="width:100%;margin-bottom:8px">⬇︎ Update holen</button>`
+  box.innerHTML = r?.error ? `<div style="margin-bottom:6px">⚠︎ Updates: <a href="#/einstellungen">Schlüssel eintragen</a></div>` : r?.available ? `<button class="btn small primary" id="sideUpdGo" style="width:100%;margin-bottom:8px">⬇︎ Update holen</button>`
     : `<div style="margin-bottom:6px">Version ${esc(r?.local || "–")} · <a href="#" id="sideUpdChk">Nach Updates suchen</a></div>`;
   $("#sideUpdGo") && ($("#sideUpdGo").onclick = e => updateInstall(e.target));
   $("#sideUpdChk") && ($("#sideUpdChk").onclick = async e => { e.preventDefault(); e.target.textContent = "prüfe …"; await sideUpdate(true); if (!window._upd?.r?.available) toast(window._upd?.r?.error || "Du hast die neueste Version ✅"); });
@@ -263,7 +263,7 @@ async function setupUpdates() {
   show(await updateCheck(false));
   $("#updCheck").onclick = async () => { $("#updInfo").textContent = "Prüfe …"; show(await updateCheck(true)); };
   $("#updGo").onclick = e => updateInstall(e.target);
-  $("#ghTokSave").onclick = async () => { await fetch("/api/update/token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: $("#ghTok").value }) }); $("#ghTok").value = ""; toast("Schlüssel gespeichert"); show(await updateCheck(true)); };
+  $("#ghTokSave").onclick = async () => { await fetch("/api/update/token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: $("#ghTok").value }) }); $("#ghTok").value = ""; toast("Schlüssel gespeichert"); show(await updateCheck(true)); sideUpdate(false); };
 }
 
 // Hinweis, solange die lokale KI noch eingerichtet wird
