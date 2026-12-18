@@ -15,7 +15,7 @@ window.DEFAULTS = {
     anzahlungProzent: 30,
     anzahlungFaelligTage: 14,
     restFaelligTageNach: 1,
-    angebotGueltigTage: 14,
+    angebotGueltigTage: 30,
     verlaengerung: "90 € pro Stunde",
     ollamaModel: "",
     mailIntervallTage: 3,

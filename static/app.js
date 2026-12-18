@@ -47,6 +47,7 @@ async function load() {
   { const ev = data.vorlagen?.emailVertrag, alt = "Bitte schick mir den Vertrag unterschrieben zurück (Foto oder Scan reicht).";
     if (ev?.text?.includes(alt)) ev.text = ev.text.replace(alt, d.vorlagen.emailVertrag.text.match(/Unterschreiben geht[\s\S]*?natürlich auch\./)[0]); }
   if (data.settings.restFaelligTageVorher != null) { delete data.settings.restFaelligTageVorher; data.settings.restFaelligTageNach = 1; } // Rest jetzt 1 Tag nach dem Event
+  if (!data.settings.gueltig30) { if (data.settings.angebotGueltigTage == null || data.settings.angebotGueltigTage === 14) data.settings.angebotGueltigTage = 30; data.settings.gueltig30 = true; } // Hendrix: Angebote 30 Tage gültig
   if (!data.settings.paketOffenMigriert) { // früher wurde Basis automatisch gesetzt
     for (const e of data.events || []) if (e.paket === "basis" && e.status === "Anfrage" && !e.vertrag?.gesendet && !e.einzelpreis) {
       e.paket = ""; e.positionen = (e.positionen || []).filter(p => p.kid !== "paket-basis" && !p.kombi); }
