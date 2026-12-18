@@ -835,7 +835,7 @@ function letterHead(ev) {
 }
 const DOC_CSS = `body{font-family:-apple-system,Helvetica,Arial,sans-serif;color:#1d2330;font-size:11pt;line-height:1.45;margin:0}
 .page{padding:18mm 20mm}.lh{display:flex;justify-content:space-between;align-items:flex-start}.logo{max-height:70px;max-width:220px}.fn{font-size:22pt;font-weight:700}
-.snd{text-align:right;font-size:9pt;color:#555}.addr{margin:14mm 0 10mm}.addr .small{font-size:7.5pt;color:#777;border-bottom:1px solid #ccc;display:table;margin-bottom:4px}
+.snd{text-align:right;font-size:9pt;color:#555}.addr{margin:14mm 0 10mm}.vmeta{text-align:right;font-size:10pt;color:#333;margin:-24mm 0 12mm}.parteien{display:flex;gap:14mm;margin:4mm 0 6mm;font-size:10.5pt;line-height:1.5}.parteien>div{flex:1;border-left:3px solid #c8a46a;padding:1mm 0 1mm 4mm}.parteien .pl{font-size:9pt;color:#777;text-transform:uppercase;letter-spacing:.06em}.parteien .pn{font-size:9pt;color:#555;margin-top:2mm;font-style:italic}.addr .small{font-size:7.5pt;color:#777;border-bottom:1px solid #ccc;display:table;margin-bottom:4px}
 h1{font-size:17pt;margin:0 0 4px}h2{font-size:12pt;margin:16px 0 4px}table{width:100%;border-collapse:collapse;margin:14px 0}th,td{padding:7px 6px;border-bottom:1px solid #ddd;text-align:left}
 th{font-size:9pt;color:#666}.r{text-align:right}.tot td{font-weight:700;border-bottom:2px solid #333}.meta{color:#555;font-size:10pt}.foot{margin-top:18mm;font-size:8.5pt;color:#777;border-top:1px solid #ddd;padding-top:6px}
 .sig{display:flex;gap:20mm;margin-top:6mm;page-break-inside:avoid}.sig>div{flex:1}.sig .slot{height:17mm;display:flex;align-items:flex-end;font-size:10.5pt;padding-bottom:1mm}.sig .slot img{max-height:16mm;max-width:70mm}.sig .ln2{border-top:1px solid #333;padding-top:4px;font-size:9pt}.sig .ln{border-top:1px solid #333;padding-top:4px;font-size:9pt;margin-top:16mm}.vlogo{float:right;max-height:52px;margin:0 0 6mm 8mm}ul{margin:4px 0;padding-left:18px}p{margin:6px 0}
@@ -914,7 +914,7 @@ function unterschriftBlock() {
     : slot("", "Ort, Datum") + slot("", `Unterschrift ${esc(S.firma.name)} (DJ)`);
   return `<div class="sig"><div>${dj}</div><div>${slot("", "Ort, Datum") + slot("", "Unterschrift Auftraggeber/in")}</div></div>`;
 }
-function md(text) {
+function md(text, ev) {
   // sehr einfache Umwandlung: # Überschrift, ## Abschnitt, - Liste, **fett**
   const out = []; let list = false;
   for (const raw of text.split("\n")) {
@@ -924,12 +924,25 @@ function md(text) {
     if (raw.startsWith("## ")) out.push(`<h2>${l.slice(3)}</h2>`);
     else if (raw.startsWith("# ")) out.push(`<h1>${l.slice(2)}</h1>`);
     else if (raw.trim() === "[[unterschrift]]") out.push(unterschriftBlock());
+    else if (raw.trim() === "[[parteien]]") out.push(parteienHTML(ev));
     else if (raw.trim()) out.push(`<p>${l}</p>`);
   }
   if (list) out.push("</ul>");
   return out.join("\n");
 }
-function vertragHTML(ev) { return `<div class="page"><img src="${logoUrl(true)}" class="vlogo">${md(vertragText(ev))}</div>`; }
+function vertragHTML(ev) {
+  const f = DB.settings.firma, nr = ev.angebot?.nr;
+  return `<div class="page">${letterHead(ev)}<div class="vmeta">${esc(f.ort || "")}, ${fmtDate(ev.vertrag?.datum || todayISO())}${nr ? `<br>zum Angebot ${esc(nr)}` : ""}</div>${md(vertragText(ev), ev)}</div>`;
+}
+// Vertragsparteien als zwei saubere Adressblöcke
+function parteienHTML(ev) {
+  const f = DB.settings.firma, k = ev?.kunde || {};
+  const zeilen = a => a.filter(x => x && String(x).trim()).map(esc).join("<br>");
+  const dj = zeilen([f.inhaber ? `Inh. ${f.inhaber}` : "", f.strasse, [f.plz, f.ort].filter(Boolean).join(" "), f.telefon, f.email]);
+  const kd = zeilen([[k.strasse].join(""), [k.plz, k.ort].filter(Boolean).join(" "), k.telefon, k.email]);
+  return `<div class="parteien"><div><div class="pl">zwischen</div><strong>${esc(f.name)}</strong><br>${dj}<div class="pn">nachfolgend „DJ“</div></div>
+    <div><div class="pl">und</div><strong>${esc(kundeName(ev || {}))}</strong>${kd ? "<br>" + kd : ""}<div class="pn">nachfolgend „Auftraggeber“</div></div></div>`;
+}
 function printDoc(html, title) {
   const w = window.open("", "_blank");
   if (!w) return toast("Bitte Pop-ups für diese Seite erlauben");
