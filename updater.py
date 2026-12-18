@@ -32,8 +32,8 @@ class Updater:
         self.state = {"status": "idle", "message": ""}
 
     # ------------------------------------------------------------------ Hilfen
-    def _get(self, url, raw=False):
-        h = {"User-Agent": "dj-hendrix-dashboard", "Accept": "application/vnd.github+json"}
+    def _get(self, url, raw=False, accept="application/vnd.github+json"):
+        h = {"User-Agent": "dj-hendrix-dashboard", "Accept": accept}
         tok = (self.secrets.load().get("gh_token") or "").strip() if self.secrets else ""
         if tok:
             h["Authorization"] = f"Bearer {tok}"
@@ -63,6 +63,12 @@ class Updater:
             return ""
 
     # ------------------------------------------------------------------ API
+    def app_version(self):
+        try:
+            return json.loads((self.dir / "static" / "version.json").read_text())
+        except (OSError, ValueError):
+            return {}
+
     def check(self):
         c = self._get(f"{API}/repos/{REPO}/commits/{BRANCH}")
         latest = c["sha"]
@@ -79,7 +85,15 @@ class Updater:
                     changes = [x["commit"]["message"].split("\n")[0] for x in cmp.get("commits", [])][::-1][:15]
                 except UpdateError:
                     pass
+        mine = self.app_version()
+        try:
+            neu = json.loads(self._get(f"{API}/repos/{REPO}/contents/static/version.json?ref={latest}", raw=True,
+                                       accept="application/vnd.github.raw+json"))
+        except (UpdateError, ValueError):
+            neu = {}
         return {"local": local[:7], "latest": latest[:7], "latestFull": latest, "date": datum,
+                "version": mine.get("version", ""), "versionDatum": mine.get("datum", ""),
+                "neueVersion": neu.get("version", ""), "neueVersionDatum": neu.get("datum", ""),
                 "available": local != latest, "changes": changes}
 
     def install(self, restart=True):

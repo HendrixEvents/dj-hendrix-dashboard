@@ -237,12 +237,13 @@ async function updateInstall(btn) {
   window._upd = null; location.reload();
 }
 const changesHTML = r => r.changes?.length ? `<ul class="small" style="margin:6px 0 0">${r.changes.map(c => `<li>${esc(c)}</li>`).join("")}</ul>` : "";
+const versionText = r => r?.version ? `Version ${esc(r.version)}${r.versionDatum ? " · " + fmtDate(r.versionDatum) : ""}` : "Version unbekannt";
 // Immer sichtbar unten in der Seitenleiste: Version und Update-Knopf
 async function sideUpdate(force) {
   const box = $("#sideUpd"); if (!box) return;
   const r = await updateCheck(force);
   box.innerHTML = r?.error ? `<div style="margin-bottom:6px">⚠︎ Updates: <a href="#/einstellungen">Schlüssel eintragen</a></div>` : r?.available ? `<button class="btn small primary" id="sideUpdGo" style="width:100%;margin-bottom:8px">⬇︎ Update holen</button>`
-    : `<div style="margin-bottom:6px">Version ${esc(r?.local || "–")} · <a href="#" id="sideUpdChk">Nach Updates suchen</a></div>`;
+    : `<div style="margin-bottom:6px">${versionText(r)}<br><a href="#" id="sideUpdChk">Nach Updates suchen</a></div>`;
   $("#sideUpdGo") && ($("#sideUpdGo").onclick = e => updateInstall(e.target));
   $("#sideUpdChk") && ($("#sideUpdChk").onclick = async e => { e.preventDefault(); e.target.textContent = "prüfe …"; await sideUpdate(true); if (!window._upd?.r?.available) toast(window._upd?.r?.error || "Du hast die neueste Version ✅"); });
 }
@@ -257,8 +258,8 @@ async function setupUpdates() {
     const info = $("#updInfo"); if (!info) return;
     $("#updGo").classList.toggle("hidden", !r.available || !!r.error);
     info.innerHTML = r.error ? `<span class="note" style="display:block">${esc(r.error)}</span>`
-      : r.available ? `<strong>Neue Version verfügbar</strong> (${esc(r.latest)}${r.date ? ", " + fmtDate(r.date.slice(0, 10)) : ""}). Deine Daten bleiben beim Update erhalten.${changesHTML(r)}`
-      : `Du hast die neueste Version (${esc(r.local)}) ✅`;
+      : r.available ? `<strong>Neue Version ${esc(r.neueVersion || "")} verfügbar</strong>${r.date ? " (Stand " + fmtDate(r.date.slice(0, 10)) + ")" : ""}. Du hast ${versionText(r)}. Deine Daten bleiben beim Update erhalten.${changesHTML(r)}`
+      : `Du hast die neueste Version: ${versionText(r)} ✅`;
   };
   show(await updateCheck(false));
   $("#updCheck").onclick = async () => { $("#updInfo").textContent = "Prüfe …"; show(await updateCheck(true)); };
