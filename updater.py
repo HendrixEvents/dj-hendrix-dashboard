@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 import urllib.request
+import sslfix
 import zipfile
 from pathlib import Path
 
@@ -37,7 +38,7 @@ class Updater:
         if tok:
             h["Authorization"] = f"Bearer {tok}"
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=120) as r:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=120, context=sslfix.context()) as r:
                 data = r.read()
         except urllib.error.HTTPError as e:
             if e.code in (401, 403, 404):

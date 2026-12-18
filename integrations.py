@@ -12,6 +12,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import sslfix
 from pathlib import Path
 
 MB_BASE = os.environ.get("MB_BASE", "https://api.meinbuero.de/openapi")
@@ -63,7 +64,7 @@ def http(method, url, body=None, headers=None, form=False, raw=False, timeout=30
     headers.setdefault("Accept", "application/json")
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with urllib.request.urlopen(req, timeout=timeout, context=sslfix.context()) as r:
             content = r.read()
             if raw:
                 return content
