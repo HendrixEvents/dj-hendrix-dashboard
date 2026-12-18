@@ -46,6 +46,7 @@ async function load() {
   }
   { const ev = data.vorlagen?.emailVertrag, alt = "Bitte schick mir den Vertrag unterschrieben zurück (Foto oder Scan reicht).";
     if (ev?.text?.includes(alt)) ev.text = ev.text.replace(alt, d.vorlagen.emailVertrag.text.match(/Unterschreiben geht[\s\S]*?natürlich auch\./)[0]); }
+  if (data.settings.restFaelligTageVorher != null) { delete data.settings.restFaelligTageVorher; data.settings.restFaelligTageNach = 1; } // Rest jetzt 1 Tag nach dem Event
   if ((data.vertragVersion || 1) < d.vertragVersion) { // neuer Mustervertrag, alter bleibt als Sicherung
     if (data.vorlagen.vertrag && data.vorlagen.vertrag !== d.vorlagen.vertrag) data.vorlagen.vertragAlt = data.vorlagen.vertrag;
     data.vorlagen.vertrag = d.vorlagen.vertrag; data.vertragVersion = d.vertragVersion;
@@ -125,7 +126,8 @@ function anzahlungBetrag(ev) {
   return Math.round(summe(ev) * (DB.settings.anzahlungProzent / 100));
 }
 function anzahlungFaellig(ev) { return addDays(ev.vertrag?.datum || todayISO(), DB.settings.anzahlungFaelligTage); }
-function restFaellig(ev) { return ev.datum ? addDays(ev.datum, -DB.settings.restFaelligTageVorher) : ""; }
+function restFaellig(ev) { return ev.datum ? addDays(ev.datum, Number(DB.settings.restFaelligTageNach ?? 1)) : ""; }
+const restText = () => `der Restbetrag inklusive eventueller Verlängerungsstunden ${Number(DB.settings.restFaelligTageNach ?? 1) === 1 ? "einen Tag" : (DB.settings.restFaelligTageNach || 1) + " Tage"} nach der Veranstaltung per Überweisung`;
 function offenerBetrag(ev) {
   if (!["Vertrag", "Gebucht", "Erledigt"].includes(ev.status)) return 0;
   let o = 0; const s = summe(ev), a = anzahlungBetrag(ev);
@@ -158,7 +160,7 @@ function vars(ev) {
     "leistungen": (ev?.positionen || []).map(p => `- ${p.text}${Number(p.menge) > 1 ? ` (${p.menge}×)` : ""}${p.beschreibung?.length ? ": " + p.beschreibung.join(", ") : ""}`).join("\n") || "- DJ-Leistung inkl. Ton- und Lichttechnik",
     "absprachen.text": absprachen(ev).map(x => "- " + x).join("\n"), "_absprachen": absprachen(ev).length > 0,
     "summe": eur(summe(ev || {})), "anzahlung": eur(anzahlungBetrag(ev || {})), "anzahlung.faellig": fmtDate(anzahlungFaellig(ev || {})),
-    "rest": eur(summe(ev || {}) - anzahlungBetrag(ev || {})), "rest.faellig": ev?.datum ? fmtDate(restFaellig(ev)) : "7 Tage vor der Veranstaltung",
+    "rest": eur(summe(ev || {}) - anzahlungBetrag(ev || {})), "rest.faellig": ev?.datum ? fmtDate(restFaellig(ev)) : "einen Tag nach der Veranstaltung",
     "verlaengerung": DB.settings.verlaengerung, "verlaengerung.satz": (() => { const n = verlSatz(ev); return isNaN(n) ? "gesondert vereinbart" : `mit ${eur(n)} je angefangener Stunde berechnet`; })(),
     "firma.inhaber.klammer": f.inhaber ? ` (Inh. ${f.inhaber})` : "", "event.ansprechpartner": ev?.hochzeit?.ansprechpartner || "wird im Vorgespräch festgelegt", "angebot.nr": ev?.angebot?.nr || "(noch ohne Nummer)", "angebot.gueltig": fmtDate(addDays(ev?.angebot?.datum, DB.settings.angebotGueltigTage)),
     "ust.hinweis": DB.settings.kleinunternehmer ? "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet." : "",
@@ -530,7 +532,7 @@ const LEITFADEN = [
     ["vorgespraech.verpflegung", "Verpflegung für den DJ (wann, wo?)", "text", "", null, "Am besten zeitgleich mit den Gästen essen, dann bist du danach sofort wieder an der Musik."],
     ["vorgespraech.fotos", "Darf ich Fotos/Videos für Website und Instagram nutzen?", "select:Ja|Nein|Nur ohne erkennbare Gesichter"],
     ["vorgespraech.dresscode", "Dresscode für den DJ?"], ["kunde.strasse", "Rechnungsadresse: Straße"], ["kunde.plz", "PLZ"], ["kunde.ort", "Ort"],
-    ["vorgespraech.zahlung", "Anzahlung, Storno und Ablauf erklärt", "check", "", null, "Kurz und offen erklären: 30 % Anzahlung sichern den Termin, Rest 7 Tage vorher. Klare Regeln schaffen Vertrauen."]] },
+    ["vorgespraech.zahlung", "Anzahlung, Storno und Ablauf erklärt", "check", "", null, "Kurz und offen erklären: 30 % Anzahlung sichern den Termin, Rest bequem einen Tag nach der Feier, dann sind auch Verlängerungsstunden gleich mit drin. Klare Regeln schaffen Vertrauen."]] },
   { id: "abschluss", t: "7. Abschluss & nächster Schritt", intro: "Kein Gespräch ohne nächsten Schritt. Freundlich, aber konkret.", f: [
     ["vorgespraech.offeneFragen", "Habt ihr noch Fragen an mich?", "area", "", null, "Zum Schluss Raum für ihre Fragen lassen. Unsicherheiten jetzt klären, nicht per E-Mail."],
     ["vorgespraech.andere", "Habt ihr noch andere DJs angefragt?", "text", "", null, "Ohne Druck fragen. Dann kannst du ganz konkret sagen, was dich unterscheidet (siehe Argumente)."],
@@ -877,7 +879,7 @@ function angebotHTML(ev) {
   ${paketVergleichHTML(ev)}
   ${DB.settings.kleinunternehmer ? "<p>Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.</p>" : ""}
   ${verlZeile(ev)}
-  <p>Bei Buchung wird eine Anzahlung von ${DB.settings.anzahlungProzent} % fällig, der Restbetrag bis ${DB.settings.restFaelligTageVorher} Tage vor der Veranstaltung. Sag mir einfach, welches Paket du möchtest, dann schicke ich dir den Vertrag.</p>
+  <p>Bei Buchung wird eine Anzahlung von ${DB.settings.anzahlungProzent} % fällig, ${restText()}. Sag mir einfach, welches Paket du möchtest, dann schicke ich dir den Vertrag.</p>
   <p>Ich freue mich auf deine Rückmeldung!<br>Liebe Grüße<br>${esc(f.name)}</p>
   <div class="foot">${esc(f.name)}${f.inhaber ? " · Inh. " + esc(f.inhaber) : ""} · ${esc(f.strasse)}, ${esc(f.plz)} ${esc(f.ort)} · ${esc(f.email)} · ${esc(f.web)}${f.steuernr ? " · St.-Nr. " + esc(f.steuernr) : ""}</div></div>`;
   if (ev.typ === "Fotobox-Vermietung" && !ev.leistungen.dj) return `<div class="page">${letterHead(ev)}
@@ -887,7 +889,7 @@ function angebotHTML(ev) {
   ${fotoboxHTML(false)}
   <p class="meta">🎁 Tipp: Mit einem DJ-Paket dazu sind Requisiten, Hintergründe und das Drucklayout gratis.</p>
   ${DB.settings.kleinunternehmer ? "<p>Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.</p>" : ""}
-  <p>Bei Buchung wird eine Anzahlung von ${DB.settings.anzahlungProzent} % fällig, der Restbetrag bis ${DB.settings.restFaelligTageVorher} Tage vor der Veranstaltung.</p>
+  <p>Bei Buchung wird eine Anzahlung von ${DB.settings.anzahlungProzent} % fällig, ${restText()}.</p>
   <p>Ich freue mich auf deine Rückmeldung!<br>Liebe Grüße<br>${esc(f.name)}</p>
   <div class="foot">${esc(f.name)} · ${esc(f.strasse)}, ${esc(f.plz)} ${esc(f.ort)} · ${esc(f.email)} · ${esc(f.web)}</div></div>`;
   return `<div class="page">${letterHead(ev)}
@@ -900,7 +902,7 @@ function angebotHTML(ev) {
   ${DB.settings.kleinunternehmer ? "<p>Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.</p>" : ""}
   ${istKombi(ev) ? "<p>🎁 <strong>Kombi-Vorteil:</strong> Weil du DJ und Fotobox zusammen buchst, sind Requisiten, Hintergründe und das individuelle Drucklayout gratis.</p>" : ev.paket && ev.leistungen.fotobox === "nein" ? "<p class=\"meta\">Tipp: Mit der Fotobox dazu bekommst du Requisiten, Hintergründe und ein individuelles Drucklayout gratis.</p>" : ""}
   ${verlZeile(ev)}
-  <p>Bei Buchung wird eine Anzahlung von ${eur(anzahlungBetrag(ev))} fällig, der Restbetrag bis ${DB.settings.restFaelligTageVorher} Tage vor der Veranstaltung. Die Buchung wird mit einem kurzen Vertrag festgehalten.</p>
+  <p>Bei Buchung wird eine Anzahlung von ${eur(anzahlungBetrag(ev))} fällig, ${restText()}. Die Buchung wird mit einem kurzen Vertrag festgehalten.</p>
   <p>Ich freue mich auf deine Rückmeldung!<br>Liebe Grüße<br>${esc(f.name)}</p>
   <div class="foot">${esc(f.name)}${f.inhaber ? " · Inh. " + esc(f.inhaber) : ""} · ${esc(f.strasse)}, ${esc(f.plz)} ${esc(f.ort)} · ${esc(f.email)} · ${esc(f.web)}${f.steuernr ? " · St.-Nr. " + esc(f.steuernr) : ""}${f.iban ? " · IBAN " + esc(f.iban) : ""}</div></div>`;
 }
@@ -1264,7 +1266,7 @@ async function einstellungen() {
   ${input("firma.steuernr", "Steuernummer")}<label class="check"><input type="checkbox" data-p="kleinunternehmer"> Kleinunternehmer nach § 19 UStG</label></div>
   <div class="card"><h2>Bank &amp; Zahlung</h2>${input("firma.iban", "IBAN")}<div class="f2">${input("firma.bic", "BIC")}${input("firma.bank", "Bank")}</div>
   <div class="f2">${input("anzahlungProzent", "Anzahlung in %", "number")}${input("anzahlungFaelligTage", "Anzahlung fällig nach (Tagen)", "number")}</div>
-  <div class="f2">${input("restFaelligTageVorher", "Rest fällig (Tage vor Event)", "number")}${input("angebotGueltigTage", "Angebot gültig (Tage)", "number")}</div>
+  <div class="f2">${input("restFaelligTageNach", "Rest fällig (Tage nach Event)", "number")}${input("angebotGueltigTage", "Angebot gültig (Tage)", "number")}</div>
   ${input("verlaengerung", "Verlängerungsstunde (Text oder Betrag)")}
   <h3>Logo</h3><div class="row"><img src="${logoUrl()}" style="max-height:60px"><input type="file" id="logo" accept="image/*" style="max-width:260px">${S.logo ? `<button class="btn small" id="logoDel">Standard-Logo nutzen</button>` : ""}</div></div>
   <div class="card" style="grid-column:1/-1"><h2>Deine Unterschrift</h2>
