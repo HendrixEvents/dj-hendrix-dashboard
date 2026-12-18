@@ -525,6 +525,7 @@ function leitfadenFeld(ev, [p, l, typ = "text", hint = "", , tipp = ""]) {
   if (typ === "area") return `<div><label>${esc(l)}</label><textarea data-p="${p}" rows="2"></textarea>${h}</div>`;
   if (typ === "check") return `<label class="check"><input type="checkbox" data-p="${p}"> ${esc(l)}</label>${h}`;
   if (typ === "paket") return `<div>${paketWahl(ev)}${h}</div>`;
+  if (typ === "paketinfo") return `<div style="grid-column:1/-1"><label>${esc(l)}</label><div class="pk-info">${PAKETE().map(k => `<div><strong>${esc(k.name.replace("DJ-Paket ", ""))}</strong> <span class="muted">ab ${eur(k.preis)}</span><ul>${(k.inhalt || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("")}</div>${h}</div>`;
   if (typ === "typ") return `<div><label>${esc(l)}</label><select data-p="typ">${TYPEN.map(x => `<option>${x}</option>`).join("")}</select>${h}</div>`;
   if (typ === "fotobox") return `<div><label>${esc(l)}</label><select data-p="${p}">${Object.entries(FOTOBOX).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>${h}</div>`;
   if (typ.startsWith("select:")) return `<div><label>${esc(l)}</label><select data-p="${p}"><option value="">–</option>${typ.slice(7).split("|").map(o => `<option>${esc(o)}</option>`).join("")}</select>${h}</div>`;
@@ -542,7 +543,7 @@ const KURZ = [
   ["typ", "Anlass", "typ"], ["datum", "Datum", "date"], ["location", "Location"], ["personen", "Gäste (ca.)", "number"], ["locationAdresse", "Adresse der Location"],
   ["beginn", "DJ-Start (Spielzeit von)", "time"], ["ende", "Spielzeit bis", "time", "Jede Stunde vor oder nach der Spielzeit: 90 €"],
   ["vorgespraech.sektJa", "Sektempfang?", "select:Ja|Nein|Noch offen"], ["vorgespraech.sektZeit", "Sektempfang ab", "time"],
-  ["paket", "Paket", "paket"], ["leistungen.fotobox", "Fotobox", "fotobox", "DJ-Paket + Fotobox: Requisiten, Hintergründe und Drucklayout gratis"],
+  ["paket", "Pakete (kommen alle 3 ins Angebot)", "paketinfo"], ["leistungen.fotobox", "Fotobox gewünscht?", "fotobox", "DJ-Paket + Fotobox: Requisiten, Hintergründe und Drucklayout gratis"],
   ["vorgespraech.richtungen", "Musikrichtung", "area"]
 ];
 function tabVorgespraech(ev, el) {
@@ -662,7 +663,7 @@ function chipToggle(ev, item) {
 function tabAngebot(ev, el) {
   if (!ev.positionen.length) ev.positionen = vorschlagPositionen(ev);
   const render = () => {
-    el.innerHTML = `<div class="card" style="margin-bottom:16px"><h2>Leistungen anklicken</h2><p class="small muted" style="margin-top:-6px">Einfach antippen, um eine Leistung ins Angebot zu nehmen oder herauszunehmen.</p>
+    el.innerHTML = `${mitPaketen(ev) || ev.typ === "Fotobox-Vermietung" ? `<div class="info" style="margin-bottom:16px">📄 Das Angebot zeigt dem Kunden automatisch <strong>${mitPaketen(ev) ? "alle 3 DJ-Pakete und beide Fotobox-Varianten" : "beide Fotobox-Varianten"}</strong> mit Gesamtpreisen. Hat sich der Kunde entschieden, wähl unten das Paket aus. Die Positionen gelten dann für Vertrag und Rechnung.${mitPaketen(ev) ? `<div style="margin-top:8px;max-width:360px">${paketWahl(ev)}</div>` : ""}</div>` : ""}<div class="card" style="margin-bottom:16px"><h2>Leistungen anklicken</h2><p class="small muted" style="margin-top:-6px">Einfach antippen, um eine Leistung ins Angebot zu nehmen oder herauszunehmen.</p>
     <div class="pipeline">${DB.settings.katalog.map((k, i) => `<button class="${ev.positionen.some(p => p.kid === k.id || p.text === k.name) ? "on" : ""}" data-chip="${i}">${esc(k.name)} · ${k.preis == null ? "offen" : eur(k.preis)}</button>`).join("")}</div></div>
     <div class="card"><div class="head"><h2>Positionen</h2><div class="row">
     <button class="btn small" id="regen">↻ Aus Leistungen neu erzeugen</button><button class="btn small" id="addKat">+ Aus Preisliste</button><button class="btn small" id="addPos">+ Freie Position</button></div></div>
@@ -682,6 +683,7 @@ function tabAngebot(ev, el) {
     $("#regen").onclick = () => { ev.positionen = vorschlagPositionen(ev); save(); render(); };
     $("#addPos").onclick = () => { ev.positionen.push({ text: "", menge: 1, preis: null }); save(); render(); };
     $("#addKat").onclick = () => pickKatalog(item => { ev.positionen.push({ kid: item.id, text: item.name, menge: 1, preis: item.preis }); save(); render(); });
+    $$('[data-p="paket"]', el).forEach(sel => { sel.value = ev.paket || ""; sel.onchange = () => { ev.paket = sel.value; syncLeistungen(ev); render(); }; });
     $("#anz").onchange = e => { ev.anzahlung = e.target.value === "" ? null : Number(e.target.value); save(); };
     $("#pdf").onclick = () => { ensureAngebotNr(ev); printDoc(angebotHTML(ev), `Angebot ${ev.angebot.nr}`); render(); };
     $("#mail").onclick = () => { ensureAngebotNr(ev); mailto(ev, DB.vorlagen.emailAngebot); if (ev.status === "Anfrage") setStatus(ev, "Angebot"); render(); };
@@ -718,9 +720,58 @@ const DOC_CSS = `body{font-family:-apple-system,Helvetica,Arial,sans-serif;color
 h1{font-size:17pt;margin:0 0 4px}h2{font-size:12pt;margin:16px 0 4px}table{width:100%;border-collapse:collapse;margin:14px 0}th,td{padding:7px 6px;border-bottom:1px solid #ddd;text-align:left}
 th{font-size:9pt;color:#666}.r{text-align:right}.tot td{font-weight:700;border-bottom:2px solid #333}.meta{color:#555;font-size:10pt}.foot{margin-top:18mm;font-size:8.5pt;color:#777;border-top:1px solid #ddd;padding-top:6px}
 .sig{display:flex;gap:20mm;margin-top:6mm;page-break-inside:avoid}.sig>div{flex:1}.sig .ln{border-top:1px solid #333;padding-top:4px;font-size:9pt;margin-top:16mm}.vlogo{float:right;max-height:52px;margin:0 0 6mm 8mm}ul{margin:4px 0;padding-left:18px}p{margin:6px 0}
+.pv th{background:#f6efe4;color:#1d2330;font-size:11pt;text-align:left;vertical-align:top;border:1px solid #e6dccb}.pv td{border:1px solid #e6dccb;font-size:9.5pt}.pv .pp{font-size:10pt;color:#9a7646;font-weight:600;margin-top:2px}.pv ul{padding-left:16px;margin:2px 0}
 @media print{.page{padding:0}@page{margin:16mm 18mm}}`;
+const mitPaketen = ev => !!ev.leistungen?.dj && PAKETE().length > 0 && (ev.typ === "Hochzeit" || !!ev.paket);
+const FB_KIDS = ["fb-digital", "fb-druck", "fb-requisiten", "fb-layout"];
+const katPreis = id => DB.settings.katalog.find(k => k.id === id)?.preis;
+const pv = (x, frei) => frei ? "<strong>gratis</strong>" : x == null ? "nach Absprache" : eur(x);
+// Fotobox-Varianten immer alle zeigen; mit DJ-Paket ist das Zubehör gratis
+function fotoboxHTML(mitDj) {
+  return `<h2>${mitDj ? "Fotobox dazu (optional)" : "Deine Fotobox-Varianten"}</h2>
+  <table class="pv"><tr><th>Fotobox digital<div class="pp">${pv(katPreis("fb-digital"))}</div></th><th>Fotobox mit 300 Ausdrucken vor Ort<div class="pp">${pv(katPreis("fb-druck"))}</div></th></tr>
+  <tr><td><ul><li>Alle Bilder digital per Download-Link</li><li>Auf- und Abbau</li></ul></td><td><ul><li>Bis zu 300 Sofortdrucke direkt vor Ort</li><li>Alle Bilder zusätzlich digital</li><li>Auf- und Abbau</li></ul></td></tr></table>
+  <table><tr><td>Requisiten und Hintergründe</td><td class="r">${pv(katPreis("fb-requisiten"), mitDj)}</td></tr><tr><td>Individuelles Drucklayout</td><td class="r">${pv(katPreis("fb-layout"), mitDj)}</td></tr></table>
+  ${mitDj ? `<p>🎁 <strong>Kombi-Vorteil:</strong> Wenn du ein DJ-Paket und die Fotobox zusammen buchst, sind Requisiten, Hintergründe und das individuelle Drucklayout gratis.</p>` : ""}`;
+}
+// Alle 3 DJ-Pakete nebeneinander + Fotobox-Varianten + Gesamtpreise
+function paketVergleichHTML(ev) {
+  const rest = ev.positionen.filter(p => !/^(paket|dj)-/.test(p.kid || "") && !FB_KIDS.includes(p.kid));
+  const restSumme = rest.reduce((a, p) => a + (Number(p.preis) || 0) * (Number(p.menge) || 1), 0);
+  const pk = PAKETE();
+  const fbD = katPreis("fb-digital"), fbP = katPreis("fb-druck");
+  const tot = (k, fb) => k.preis == null || (fb !== 0 && fb == null) ? "nach Absprache" : eur(k.preis + restSumme + fb);
+  return `<h2>Deine DJ-Pakete zur Auswahl</h2>
+  <table class="pv"><tr>${pk.map(k => `<th style="width:${100 / pk.length}%">${esc(k.name.replace("DJ-Paket ", ""))}<div class="pp">${pv(k.preis)}</div></th>`).join("")}</tr>
+  <tr>${pk.map(k => `<td style="vertical-align:top"><ul>${(k.inhalt || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></td>`).join("")}</tr></table>
+  ${fotoboxHTML(true)}
+  ${rest.length ? `<h2>Außerdem</h2><table>${rest.map(p => `<tr><td>${esc(p.text)}</td><td class="r">${p.preis == null ? "nach Absprache" : eur(p.preis * (p.menge || 1))}</td></tr>`).join("")}</table>` : ""}
+  <h2>Gesamtpreise auf einen Blick</h2>
+  <table><tr><th>Paket</th><th class="r">nur DJ</th><th class="r">+ Fotobox digital</th><th class="r">+ Fotobox mit Druck</th></tr>
+  ${pk.map(k => `<tr><td>${esc(k.name.replace("DJ-Paket ", ""))}</td><td class="r">${tot(k, 0)}</td><td class="r">${tot(k, fbD)}</td><td class="r">${tot(k, fbP)}</td></tr>`).join("")}</table>
+  <p class="meta">${rest.some(p => p.preis != null) ? "Inklusive der Positionen unter „Außerdem“. " : ""}${rest.filter(p => p.preis == null).map(p => `Zzgl. ${esc(p.text.replace(/ \(.*\)$/, ""))} nach Absprache. `).join("")}Mit Fotobox sind Requisiten, Hintergründe und Drucklayout schon gratis enthalten. Verlängerung vor oder nach der Spielzeit: ${esc(DB.settings.verlaengerung)}.</p>`;
+}
 function angebotHTML(ev) {
   const f = DB.settings.firma;
+  if (mitPaketen(ev)) return `<div class="page">${letterHead(ev)}
+  <h1>Angebot ${esc(ev.angebot.nr)}</h1><div class="meta">Datum: ${fmtDate(ev.angebot.datum)} · gültig bis ${fmtDate(addDays(ev.angebot.datum, DB.settings.angebotGueltigTage))}</div>
+  <p style="margin-top:14px">Hallo ${esc(ev.kunde.vorname || "")},<br>vielen Dank für das nette Gespräch! Wie besprochen bekommst du hier meine drei Pakete. Such dir einfach aus, was am besten zu euch passt.</p>
+  <p class="meta"><strong>${esc(ev.typ)}</strong> am ${fmtDate(ev.datum)}${ev.beginn ? `, ${esc(ev.beginn)}–${esc(ev.ende || "open end")} Uhr` : ""}${ev.location ? `, ${esc(ev.location)}` : ""}${ev.personen ? `, ca. ${esc(ev.personen)} Gäste` : ""}</p>
+  ${paketVergleichHTML(ev)}
+  ${DB.settings.kleinunternehmer ? "<p>Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.</p>" : ""}
+  <p>Bei Buchung wird eine Anzahlung von ${DB.settings.anzahlungProzent} % fällig, der Restbetrag bis ${DB.settings.restFaelligTageVorher} Tage vor der Veranstaltung. Sag mir einfach, welches Paket du möchtest, dann schicke ich dir den Vertrag.</p>
+  <p>Ich freue mich auf deine Rückmeldung!<br>Liebe Grüße<br>${esc(f.name)}</p>
+  <div class="foot">${esc(f.name)}${f.inhaber ? " · Inh. " + esc(f.inhaber) : ""} · ${esc(f.strasse)}, ${esc(f.plz)} ${esc(f.ort)} · ${esc(f.email)} · ${esc(f.web)}${f.steuernr ? " · St.-Nr. " + esc(f.steuernr) : ""}</div></div>`;
+  if (ev.typ === "Fotobox-Vermietung" && !ev.leistungen.dj) return `<div class="page">${letterHead(ev)}
+  <h1>Angebot ${esc(ev.angebot.nr)}</h1><div class="meta">Datum: ${fmtDate(ev.angebot.datum)} · gültig bis ${fmtDate(addDays(ev.angebot.datum, DB.settings.angebotGueltigTage))}</div>
+  <p style="margin-top:14px">Hallo ${esc(ev.kunde.vorname || "")},<br>vielen Dank für deine Anfrage zur Fotobox! Hier sind beide Varianten, such dir einfach die passende aus.</p>
+  <p class="meta"><strong>Fotobox</strong> am ${fmtDate(ev.datum)}${ev.location ? `, ${esc(ev.location)}` : ""}${ev.personen ? `, ca. ${esc(ev.personen)} Gäste` : ""}</p>
+  ${fotoboxHTML(false)}
+  <p class="meta">🎁 Tipp: Mit einem DJ-Paket dazu sind Requisiten, Hintergründe und das Drucklayout gratis.</p>
+  ${DB.settings.kleinunternehmer ? "<p>Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.</p>" : ""}
+  <p>Bei Buchung wird eine Anzahlung von ${DB.settings.anzahlungProzent} % fällig, der Restbetrag bis ${DB.settings.restFaelligTageVorher} Tage vor der Veranstaltung.</p>
+  <p>Ich freue mich auf deine Rückmeldung!<br>Liebe Grüße<br>${esc(f.name)}</p>
+  <div class="foot">${esc(f.name)} · ${esc(f.strasse)}, ${esc(f.plz)} ${esc(f.ort)} · ${esc(f.email)} · ${esc(f.web)}</div></div>`;
   return `<div class="page">${letterHead(ev)}
   <h1>Angebot ${esc(ev.angebot.nr)}</h1><div class="meta">Datum: ${fmtDate(ev.angebot.datum)} · gültig bis ${fmtDate(addDays(ev.angebot.datum, DB.settings.angebotGueltigTage))}</div>
   <p style="margin-top:14px">Hallo ${esc(ev.kunde.vorname || "")},<br>vielen Dank für deine Anfrage. Gerne biete ich dir folgende Leistungen an:</p>
