@@ -16,9 +16,20 @@ Lokale Büro-Oberfläche für DJ Hendrix: Anfragen, Veranstaltungen, Hochzeitsde
 
 Tipp: In Safari über **Ablage → Zum Dock hinzufügen** wird das Dashboard eine eigene App im Dock.
 
+## Autostart (empfohlen)
+
+Doppelklick auf **„Autostart einrichten.command“** (beim ersten Mal wieder über „Dennoch öffnen“ freigeben). Danach:
+
+- läuft das Dashboard immer im Hintergrund und startet bei jeder Anmeldung am Mac von selbst, ein Terminal-Fenster brauchst du nicht mehr,
+- prüft es dein Hotmail-Postfach automatisch (Standard alle 3 Tage, unter Einstellungen → Hotmail einstellbar, „Jetzt prüfen“ unter Postfach), erkennt Anfragen mit der lokalen KI, legt sie an und schreibt eine persönliche Antwort vor,
+- meldet neue Anfragen als **Mac-Mitteilung** und erinnert einmal am Tag ab 9 Uhr an offene Aufgaben (Anfrage offen, Angebot nachfassen, Anzahlung überfällig, Event in einer Woche oder morgen, Danke und Rechnung nach dem Event),
+- bleibt der Apple-Kalender immer aktuell.
+
+Öffnen: `http://127.0.0.1:8787` im Browser (am besten als Dock-App). Stoppen: **„Autostart entfernen.command“**. Protokoll bei Problemen: `~/Library/Logs/dj-hendrix-dashboard.log`.
+
 ## Update auf eine neue Version
 
-Neue ZIP herunterladen, entpacken und den alten App-Ordner ersetzen. Deine Daten bleiben erhalten, denn sie liegen getrennt von der App (siehe unten). Nach dem Ersetzen fragt macOS evtl. noch einmal nach „Dennoch öffnen“.
+Neue ZIP herunterladen, entpacken und den alten App-Ordner ersetzen. Deine Daten bleiben erhalten, denn sie liegen getrennt von der App (siehe unten). Nach dem Ersetzen fragt macOS evtl. noch einmal nach „Dennoch öffnen“. **Mit Autostart:** danach einmal „Autostart einrichten.command“ doppelklicken, das übernimmt die neue Version.
 
 ## Was die App kann
 

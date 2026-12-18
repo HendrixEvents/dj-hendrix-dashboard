@@ -18,6 +18,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from integrations import ApiError, Hotmail, MeinBuero, Secrets
+from worker import Worker
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
@@ -40,6 +41,38 @@ def load_db():
     if DB_FILE.exists():
         return json.loads(DB_FILE.read_text("utf-8"))
     return {}
+
+
+def db_update(fn):
+    """Änderung durch den Hintergrund-Abruf: laden, ändern, Revision erhöhen, speichern."""
+    with LOCK:
+        db = load_db()
+        fn(db)
+        db["rev"] = int(db.get("rev") or 0) + 1
+        save_db(db)
+        return db
+
+
+def merge_incoming(incoming, current):
+    """Die App schickt die ganze Datenbank. Hat der Hintergrund inzwischen etwas
+    hinzugefügt (höhere Revision), bleibt das erhalten."""
+    if int(current.get("rev") or 0) > int(incoming.get("rev") or 0):
+        ids = {e.get("id") for e in incoming.get("events", [])}
+        known = set((incoming.get("mail") or {}).get("imported", {}).values())
+        for e in current.get("events", []):
+            # nur vom Hintergrund neu angelegte Anfragen übernehmen (nicht in der App gelöschte)
+            if e.get("id") not in ids and e.get("id") not in known and e.get("neu"):
+                incoming.setdefault("events", []).append(e)
+        cm, im = current.get("mail") or {}, incoming.setdefault("mail", {})
+        for key in ("imported", "ignored", "klass"):
+            im[key] = {**cm.get(key, {}), **im.get(key, {})}
+        for key in ("autoSince", "lastAuto"):
+            if cm.get(key):
+                im[key] = cm[key]
+        if current.get("reminderDate"):
+            incoming["reminderDate"] = current["reminderDate"]
+    incoming["rev"] = int(current.get("rev") or 0) + 1
+    return incoming
 
 
 def save_db(data):
@@ -98,6 +131,9 @@ def build_ics(db):
                   f"DESCRIPTION:{ics_escape(chr(10).join(notes))}", "END:VEVENT"]
     lines.append("END:VCALENDAR")
     return "\r\n".join(lines) + "\r\n"
+
+
+WORKER = Worker(lambda: (LOCK.acquire(), load_db(), LOCK.release())[1], db_update, SECRETS, MS, OLLAMA)
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -166,6 +202,11 @@ class Handler(SimpleHTTPRequestHandler):
                 MB.token = None
             msg = "Verbindung zu MeinBüro gespeichert. Du kannst dieses Fenster schließen." if iid else "Keine Ownership-ID erhalten."
             return self._send(200, f"<!DOCTYPE html><meta charset=utf-8><body style='font-family:-apple-system;padding:40px'><h2>{msg}</h2><a href='/#/einstellungen'>Zurück zum Dashboard</a>", "text/html; charset=utf-8")
+        if path == "/api/rev":
+            with LOCK:
+                return self._send(200, {"rev": int(load_db().get("rev") or 0)})
+        if path == "/api/worker/status":
+            return self._send(200, {**WORKER.status, "connected": bool(SECRETS.load().get("ms_refresh"))})
         if path == "/api/mb/status":
             s = SECRETS.load()
             out = {"configured": MB.configured(), "hasKey": bool(s.get("mb_key")), "hasOwnership": bool(s.get("mb_ownership"))}
@@ -204,13 +245,18 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path == "/api/db":
             data = self._body()
             with LOCK:
+                data = merge_incoming(data, load_db())
                 save_db(data)
-            return self._send(200, {"ok": True})
+            return self._send(200, {"ok": True, "rev": data["rev"]})
         self._send(404, {"error": "not found"})
 
     def do_POST(self):
         if not self._local_only():
             return
+        if self.path == "/api/worker/run":
+            if not WORKER.status["running"]:
+                threading.Thread(target=WORKER.run_once, args=(True,), daemon=True).start()
+            return self._send(200, {"ok": True})
         if self.path == "/api/mb/config":
             b = self._body()
             SECRETS.update(**{k: (b.get(f) or None) for k, f in
@@ -255,7 +301,16 @@ def migrate_old_data():
 def main():
     DATA.mkdir(parents=True, exist_ok=True)
     migrate_old_data()
-    srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    try:
+        srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    except OSError:
+        # Läuft schon (z. B. per Autostart): nur den Browser öffnen
+        print("Das Dashboard läuft bereits, öffne den Browser …")
+        if "--no-browser" not in sys.argv:
+            webbrowser.open(f"http://127.0.0.1:{PORT}/")
+        return
+    if "--no-worker" not in sys.argv:
+        WORKER.start()
     url = f"http://127.0.0.1:{PORT}/"
     print(f"DJ Hendrix Dashboard läuft: {url}")
     print(f"Kalender-Abo für Apple Kalender: {url}calendar.ics")

@@ -32,11 +32,31 @@ async function load() {
 let saveTimer = null;
 function save(now) {
   clearTimeout(saveTimer);
-  const run = () => fetch("/api/db", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(DB) })
-    .catch(() => toast("Speichern fehlgeschlagen – läuft der Server noch?"));
+  const run = () => { saveTimer = null; return fetch("/api/db", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(DB) })
+    .then(r => r.json()).then(r => { if (r.rev) { const merged = r.rev > (DB.rev || 0) + 1; DB.rev = r.rev; if (merged) refreshFromServer(); } })
+    .catch(() => toast("Speichern fehlgeschlagen – läuft der Server noch?")); };
   if (now) return run();
   saveTimer = setTimeout(run, 300);
 }
+
+// Neue Anfragen aus dem Hintergrund-Abruf übernehmen, ohne laufende Eingaben zu stören
+async function refreshFromServer(force) {
+  if (saveTimer) return;
+  const a = document.activeElement;
+  if (!force && a && ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName)) return;
+  const before = DB.events.length;
+  const data = await fetch("/api/db").then(r => r.json());
+  if (!data.settings) return;
+  DB = data;
+  if (DB.events.length > before) toast(`🎉 ${DB.events.length - before} neue Anfrage(n) aus Hotmail`);
+  if (!$("#modal").classList.contains("hidden")) return;
+  route();
+}
+setInterval(async () => {
+  if (!DB) return;
+  const r = await fetch("/api/rev").then(r => r.json()).catch(() => null);
+  if (r && r.rev > (DB.rev || 0)) refreshFromServer();
+}, 20000);
 
 /* ---------- Helfer ---------- */
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -184,7 +204,7 @@ function eventsPage(filter) {
   <div class="row" style="margin-bottom:14px"><div class="pipeline">${["alle", ...STATUS].map(s => `<button class="${s === filter ? "on" : ""}" data-s="${s}">${s === "alle" ? "Alle" : STATUS_LABEL[s]} (${s === "alle" ? DB.events.length : DB.events.filter(e => e.status === s).length})</button>`).join("")}</div>
   <input id="q" placeholder="Suchen: Name, Ort …" style="max-width:260px;margin-left:auto" value="${esc(window._q || "")}"></div>
   <div class="card" style="padding:6px 10px">${list.length ? `<table><tr><th>Datum</th><th>Kunde</th><th>Art</th><th>Ort</th><th>Betrag</th><th>Status</th></tr>
-  ${list.map(e => `<tr class="click" data-id="${e.id}"><td>${fmtDate(e.datum)}</td><td><strong>${esc(kundeName(e))}</strong><div class="small muted">${esc(e.kunde.telefon || e.kunde.email || "")}</div></td><td>${esc(e.typ)}${e.leistungen.fotobox !== "nein" ? " 📸" : ""}</td><td>${esc(e.location || "–")}</td><td>${summe(e) ? eur(summe(e)) : "–"}</td><td>${badge(e.status)}</td></tr>`).join("")}</table>` : `<div class="empty">Keine Einträge</div>`}</div>`;
+  ${list.map(e => `<tr class="click" data-id="${e.id}"><td>${fmtDate(e.datum)}</td><td><strong>${esc(kundeName(e))}</strong>${e.neu ? ' <span class="badge b-Anfrage">neu</span>' : ""}<div class="small muted">${esc(e.kunde.telefon || e.kunde.email || "")}</div></td><td>${esc(e.typ)}${e.leistungen.fotobox !== "nein" ? " 📸" : ""}</td><td>${esc(e.location || "–")}</td><td>${summe(e) ? eur(summe(e)) : "–"}</td><td>${badge(e.status)}</td></tr>`).join("")}</table>` : `<div class="empty">Keine Einträge</div>`}</div>`;
   $$(".pipeline button", app).forEach(b => b.onclick = () => go("#/events/" + b.dataset.s));
   $$("tr[data-id]", app).forEach(r => r.onclick = () => go("#/event/" + r.dataset.id));
   $("#q").oninput = e => { window._q = e.target.value; clearTimeout(window._qt); window._qt = setTimeout(() => { eventsPage(filter); $("#q").focus(); $("#q").setSelectionRange(99, 99); }, 250); };
@@ -214,6 +234,7 @@ function bindFields(root, obj, onChange) {
 function eventPage(id, tab = "details") {
   const ev = getEv(id);
   if (!ev) return go("#/events");
+  if (ev.neu) { delete ev.neu; save(); }
   const tabs = [["details", "Details"], ...(ev.typ === "Hochzeit" ? [["hochzeit", "Hochzeit"]] : []), ["angebot", "Angebot"], ["vertrag", "Vertrag"], ["nachrichten", "WhatsApp & E-Mail"], ["rechnung", "Zahlung & Rechnung"]];
   app.innerHTML = `<div class="head"><div><a href="#/events" class="small">‹ Alle Anfragen</a><h1>${esc(ev.typ)}: ${esc(kundeName(ev))}</h1>
   <p class="sub">${ev.datum ? fmtLong(ev.datum) : "Datum noch offen"}${ev.location ? " · " + esc(ev.location) : ""}</p></div>
@@ -655,6 +676,7 @@ async function einstellungen() {
   <li>Unter <strong>Authentifizierung</strong> ganz unten <strong>„Öffentliche Clientflows zulassen“ auf Ja</strong> stellen und speichern.</li>
   <li>Auf der Übersicht die <strong>Anwendungs-ID (Client-ID)</strong> kopieren und unten eintragen.</li>
   <li>„Mit Hotmail verbinden“ klicken, den angezeigten Code auf der Microsoft-Seite eingeben und den Zugriff auf deine Mails erlauben.</li></ol></details>
+  <label>Postfach automatisch prüfen alle … Tage</label><select data-p="mailIntervallTage">${[1, 2, 3, 7].map(n => `<option value="${n}">${n === 7 ? "7 (einmal pro Woche)" : n}</option>`).join("")}</select>
   <label>Anwendungs-ID (Client-ID)</label><input id="msClient" autocomplete="off" placeholder="z. B. 1a2b3c4d-…">
   <div class="row" style="margin-top:10px"><button class="btn small" id="msSave">Speichern</button><button class="btn small primary" id="msLogin">Mit Hotmail verbinden</button><button class="btn small danger" id="msLogout">Trennen</button></div><div id="msCode"></div></div>
   <div class="card"><h2>Lokale KI (Ollama)</h2><p class="small muted">Wird für „E-Mail-Anfrage einfügen“ und KI-Nachrichten genutzt. Läuft komplett auf deinem Mac.</p>
@@ -780,6 +802,9 @@ async function postfach() {
   ${st.connected ? `<div class="row"><label class="small muted" style="margin:0">Mails seit</label><input type="date" id="since" value="${since}" style="width:160px"><button class="btn" id="load">↻ Abrufen</button><button class="btn primary" id="auto">✨ Alle mit KI prüfen</button></div>` : ""}</div>
   ${st.connected ? `<div class="card" style="padding:6px 10px" id="mlist"><div class="empty">Klick auf „Abrufen“.</div></div>` : `<div class="card"><h2>Noch nicht verbunden</h2><p>Verbinde dein Hotmail-Postfach einmalig unter <a href="#/einstellungen">Einstellungen → Hotmail</a>.</p></div>`}`;
   if (!st.connected) return;
+  const ws = await fetch("/api/worker/status").then(r => r.json());
+  $(".sub", app).insertAdjacentHTML("afterend", `<div class="info small">🔄 Automatischer Abruf alle ${DB.settings.mailIntervallTage || 3} Tage (änderbar unter Einstellungen)${ws.lastRun ? ` · zuletzt ${esc(ws.lastRun.replace("T", " "))}: ${esc(ws.lastResult)}` : ""} <a href="#" id="wRun">Jetzt prüfen</a></div>`);
+  $("#wRun").onclick = async e => { e.preventDefault(); await fetch("/api/worker/run", { method: "POST" }); toast("Prüfe Postfach im Hintergrund …"); setTimeout(() => refreshFromServer(true), 15000); };
   const list = () => {
     const box = $("#mlist"); if (!box) return;
     if (!MAILS) return;

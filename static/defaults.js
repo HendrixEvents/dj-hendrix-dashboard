@@ -17,6 +17,7 @@ window.DEFAULTS = {
     angebotGueltigTage: 14,
     verlaengerung: "nach Absprache",
     ollamaModel: "",
+    mailIntervallTage: 3,
     katalog: [
       { id: "dj-hochzeit", name: "DJ-Paket Hochzeit (inkl. Ton- und Lichttechnik)", preis: null },
       { id: "dj-privat", name: "DJ-Paket Geburtstag / Privatfeier (inkl. Ton- und Lichttechnik)", preis: null },
