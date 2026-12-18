@@ -407,6 +407,7 @@ function tabDetails(ev, el) {
     if (f.dataset.p.startsWith("leistungen.") || f.dataset.p === "typ" || f.dataset.p === "paket") syncLeistungen(ev);
     if (["typ", "paket", "leistungen.dj", "leistungen.fotobox"].includes(f.dataset.p)) eventPage(ev.id, "details");
   });
+  locationSuche(el, ev);
 }
 
 function paketWahl(ev) {
@@ -414,6 +415,54 @@ function paketWahl(ev) {
   return `<label>DJ-Paket</label><select data-p="paket"><option value="">Kein Paket (individuell)</option>${PAKETE().map(k => `<option value="${k.id.slice(6)}">${esc(k.name.replace("DJ-Paket ", ""))} · ab ${eur(k.preis)}</option>`).join("")}</select>
   ${p?.inhalt?.length ? `<ul class="small muted" style="margin:6px 0 0;padding-left:18px">${p.inhalt.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
   ${istKombi(ev) ? `<div class="info small" style="margin-top:8px">🎁 Kombi-Vorteil aktiv: Requisiten, Hintergründe und Drucklayout sind gratis.</div>` : ev.paket ? `<p class="small muted">Mit Fotobox dazu: Requisiten, Hintergründe und Drucklayout gratis.</p>` : ""}`;
+}
+/* --- Location-Suche: bekannte Locations + OpenStreetMap --- */
+function bekannteLocations() {
+  const m = new Map();
+  for (const e of DB.events) if (e.location) { const k = e.location.trim().toLowerCase(); if (!m.has(k) || (!m.get(k).adresse && e.locationAdresse)) m.set(k, { name: e.location.trim(), adresse: e.locationAdresse || "", art: "schon gespielt" }); }
+  return [...m.values()];
+}
+function locationSuche(root, ev) {
+  $$('input[data-p="location"]', root).forEach(inp => {
+    if (inp.dataset.ls) return; inp.dataset.ls = "1"; inp.setAttribute("autocomplete", "off");
+    inp.placeholder ||= "Name eintippen, z. B. Schloss Wolfsburg";
+    const wrap = inp.parentElement; wrap.style.position = "relative";
+    const box = document.createElement("div"); box.className = "ls-box hidden"; wrap.appendChild(box);
+    let timer, items = [];
+    const pick = it => {
+      ev.location = it.name; if (it.adresse) ev.locationAdresse = it.adresse; save();
+      $$('input[data-p="location"]', app).forEach(x => x.value = ev.location);
+      $$('input[data-p="locationAdresse"]', app).forEach(x => x.value = ev.locationAdresse || "");
+      box.classList.add("hidden"); toast(it.adresse ? "Adresse übernommen" : "Location übernommen");
+    };
+    const show = (list, loading) => {
+      items = list;
+      box.innerHTML = list.map((it, i) => `<div class="ls-it" data-i="${i}"><strong>${esc(it.name)}</strong>${it.art === "schon gespielt" ? ' <span class="badge-empf">schon gespielt</span>' : ""}<div class="small muted">${esc(it.adresse || "ohne Adresse")}</div></div>`).join("")
+        + (loading ? `<div class="ls-it small muted">Suche auf der Karte …</div>` : "")
+        + (!list.length && !loading ? `<div class="ls-it small muted">Nichts gefunden. Adresse bitte von Hand eintragen.</div>` : "");
+      box.classList.toggle("hidden", !list.length && !loading && inp.value.trim().length < 3);
+      $$(".ls-it[data-i]", box).forEach(d => d.onmousedown = e => { e.preventDefault(); pick(items[d.dataset.i]); });
+    };
+    inp.addEventListener("input", () => {
+      clearTimeout(timer);
+      const q = inp.value.trim(); if (q.length < 3) { box.classList.add("hidden"); return; }
+      const lokal = bekannteLocations().filter(l => l.name.toLowerCase().includes(q.toLowerCase()) && l.name.toLowerCase() !== q.toLowerCase()).slice(0, 3);
+      show(lokal, true);
+      timer = setTimeout(async () => {
+        const r = await fetch("/api/location?q=" + encodeURIComponent(q)).then(r => r.json()).catch(() => ({ results: [] }));
+        if (inp.value.trim() !== q) return;
+        const keys = new Set(lokal.map(l => l.name.toLowerCase()));
+        show([...lokal, ...(r.results || []).filter(x => !keys.has(x.name.toLowerCase()))].slice(0, 8), false);
+      }, 450);
+    });
+    inp.addEventListener("blur", () => setTimeout(() => box.classList.add("hidden"), 150));
+  });
+  $$('input[data-p="locationAdresse"]', root).forEach(inp => {
+    if (inp.dataset.map) return; inp.dataset.map = "1";
+    const a = document.createElement("a"); a.className = "small"; a.target = "_blank"; a.textContent = "🗺 In Karten prüfen";
+    const upd = () => { const q = [ev.location, ev.locationAdresse].filter(Boolean).join(", "); a.href = "https://maps.apple.com/?q=" + encodeURIComponent(q); a.style.display = q ? "" : "none"; };
+    upd(); inp.addEventListener("input", upd); inp.parentElement.appendChild(a);
+  });
 }
 /* --- Vorgespräch: Leitfaden zum Durchklicken --- */
 function erstgespraech() { const e = newEvent({ quelle: "Telefon" }); e.verlauf = [{ datum: todayISO(), text: "Erstgespräch am Telefon" }]; DB.events.push(e); save(); go("#/event/" + e.id + "/vorgespraech"); }
@@ -490,7 +539,7 @@ const leitfadenFuer = ev => LEITFADEN.map(s => ({ ...s, f: s.f.filter(f => !f[4]
 // Das Wichtigste fürs Erstgespräch auf einen Blick; alles andere ist optional
 const KURZ = [
   ["kunde.vorname", "Vorname"], ["kunde.nachname", "Nachname"], ["kunde.telefon", "Telefon / WhatsApp", "tel"], ["kunde.email", "E-Mail", "email"],
-  ["typ", "Anlass", "typ"], ["datum", "Datum", "date"], ["location", "Location"], ["personen", "Gäste (ca.)", "number"],
+  ["typ", "Anlass", "typ"], ["datum", "Datum", "date"], ["location", "Location"], ["personen", "Gäste (ca.)", "number"], ["locationAdresse", "Adresse der Location"],
   ["beginn", "DJ-Start (Spielzeit von)", "time"], ["ende", "Spielzeit bis", "time", "Jede Stunde vor oder nach der Spielzeit: 90 €"],
   ["vorgespraech.sektJa", "Sektempfang?", "select:Ja|Nein|Noch offen"], ["vorgespraech.sektZeit", "Sektempfang ab", "time"],
   ["paket", "Paket", "paket"], ["leistungen.fotobox", "Fotobox", "fotobox", "DJ-Paket + Fotobox: Requisiten, Hintergründe und Drucklayout gratis"],
@@ -520,6 +569,7 @@ function tabVorgespraech(ev, el) {
   };
   el.classList.toggle("no-tipps", DB.settings.leitfadenTipps === false);
   $("#vgMehr").ontoggle = e => { DB.settings.leitfadenMehr = e.target.open; save(); };
+  locationSuche(el, ev);
   $("#vgTipps").onchange = e => { DB.settings.leitfadenTipps = e.target.checked; save(); el.classList.toggle("no-tipps", !e.target.checked); };
   $("#vgPrint").onclick = () => printDoc(ablaufplanHTML(ev), `Ablaufplan ${kundeName(ev)}`);
 }

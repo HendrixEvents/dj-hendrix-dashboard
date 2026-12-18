@@ -23,6 +23,7 @@ from ollama_setup import OllamaSetup
 from worker import Worker
 from formparser import parse_form
 from updater import Updater, UpdateError
+import places
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
@@ -224,6 +225,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send(200, f"<!DOCTYPE html><meta charset=utf-8><body style='font-family:-apple-system;padding:40px'><h2>{msg}</h2><a href='/#/einstellungen'>Zurück zum Dashboard</a>", "text/html; charset=utf-8")
         if path == "/api/ollama/setup":
             return self._send(200, AI.state)
+        if path == "/api/location":
+            q = (urllib.parse.parse_qs(self.path.partition("?")[2]).get("q") or [""])[0]
+            try:
+                return self._send(200, {"results": places.search(q)})
+            except Exception as e:  # offline o. Ä.: einfach keine Vorschläge
+                return self._send(200, {"results": [], "error": str(e)})
         if path == "/api/rev":
             with LOCK:
                 return self._send(200, {"rev": int(load_db().get("rev") or 0)})
