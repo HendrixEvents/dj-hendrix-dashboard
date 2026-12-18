@@ -113,9 +113,11 @@ def build_ics(db):
         k = ev.get("kunde", {})
         name = " ".join(x for x in [k.get("vorname"), k.get("nachname")] if x)
         title = f"{ev.get('typ', 'Event')}: {name}".strip()
-        if ev.get("status") not in ("Gebucht", "Erledigt"):
-            title = f"[{ev.get('status')}] {title}"
-        lines += ["BEGIN:VEVENT", f"UID:{ev['id']}@dj-hendrix", f"DTSTAMP:{stamp}"]
+        fest = ev.get("status") in ("Gebucht", "Erledigt")
+        if not fest:  # vorläufig, bis du den Status auf „Gebucht“ setzt
+            title = f"❓ {title} ({ev.get('status')})"
+        lines += ["BEGIN:VEVENT", f"UID:{ev['id']}@dj-hendrix", f"DTSTAMP:{stamp}",
+                  "STATUS:CONFIRMED" if fest else "STATUS:TENTATIVE"]
         beg, end = ev.get("beginn"), ev.get("ende")
         if beg:
             lines.append(f"DTSTART:{d}T{beg.replace(':', '')}00")
@@ -130,6 +132,8 @@ def build_ics(db):
             lines += [f"DTSTART;VALUE=DATE:{d}", f"DTEND;VALUE=DATE:{nd}"]
         loc = ", ".join(x for x in [ev.get("location"), ev.get("locationAdresse")] if x)
         notes = [f"Personen: {ev.get('personen') or '-'}", f"Telefon: {k.get('telefon') or '-'}"]
+        if ev.get("paket"):
+            notes.append(f"Paket: {ev['paket'].capitalize()}")
         if ev.get("besonderheiten"):
             notes.append(f"Besonderheiten: {ev['besonderheiten']}")
         if ev.get("notizen"):
